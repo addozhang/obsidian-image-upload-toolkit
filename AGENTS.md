@@ -301,7 +301,7 @@ Update [`package.json`](package.json) dependencies and run `npm install`.
 ## Security Considerations
 
 - **API Keys**: Never commit API keys or tokens to git
-- **Credentials**: Store credentials in Obsidian's data.json (auto-encrypted)
+- **Credentials**: Stored in Obsidian's `data.json` (plain JSON — exclude `.obsidian/plugins/image-upload-toolkit/data.json` if syncing vault config with Git)
 - **HTTPS**: Always use HTTPS endpoints for cloud providers
 - **Minimal Permissions**: Request only necessary permissions for storage access
 
@@ -364,10 +364,8 @@ Follow conventional commit format:
 
 ### Runtime
 - `obsidian` (external, provided by the host; also exposes `requestUrl` and `loadMermaid`)
-- `@aws-sdk/client-s3` — used by AWS S3, Cloudflare R2, and Backblaze B2 uploaders (v3 modular SDK)
-- `@octokit/rest` — GitHub API client
 
-> **Note**: Aliyun OSS, Tencent COS, Qiniu Kodo, ImageKit, Gyazo, and Imgur uploaders use Obsidian's built-in `requestUrl` API with inline request signing — no provider SDKs are bundled. Mermaid rendering uses Obsidian's built-in `loadMermaid()` API. Bundle size dropped from ~16 MB to ~644 KB (−96%) as a result of dropping `ali-oss`, `cos-nodejs-sdk-v5`, `qiniu`, `aws-sdk` v2, and `proxy-agent`.
+> **Note**: Zero runtime npm dependencies are bundled. All 10 storage providers (AWS S3, Cloudflare R2, Backblaze B2 via shared inline AWS SigV4; GitHub via REST API; plus Aliyun OSS, Tencent COS, Qiniu Kodo, ImageKit, Gyazo, and Imgur) use Obsidian's built-in `requestUrl` API, and Mermaid rendering uses `loadMermaid()`. Minified bundle size is ~56 KB (down from ~16 MB originally, and ~587 KB before dropping `@aws-sdk/client-s3` and `@octokit/rest`).
 
 ### Development
 - `typescript` — TypeScript compiler
@@ -395,7 +393,7 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
   "gyazoSetting": {
     "accessToken": "...",
     "accessPolicy": "anyone",
-    "description": ""
+    "desc": ""
   },
   "b2Setting": {
     "keyId": "...",
@@ -440,4 +438,4 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
 
 ## Current Version
 
-1.8.0 — Provider descriptor registry: each provider ships one descriptor (uploader construction, hosted-URL detection, settings UI) registered in a single list with load-time validation; B2 gained the hosted-URL detection it was missing; GitHub/S3 hosted detection aligned with what the uploaders actually emit; path templates without `{filename}` no longer collapse uploads onto one key; settings load deep-merges persisted values over defaults; `process()` replacement logic extracted into the testable `applyReplacements()` helper.
+1.9.0 — Zero-dependency runtime (~56 KB bundle): AWS S3, Cloudflare R2, and Backblaze B2 migrated from `@aws-sdk/client-s3` to shared inline AWS SigV4 + `requestUrl`; GitHub migrated from `@octokit/rest` to `requestUrl` REST API. Security and reliability hardening: strict `isHosted` hostname matching across all providers, SSRF & 50 MB size protection in `WebImageDownloader`, password-masked credential inputs, multi-syntax image dedupe/replacement, `$`-pattern-safe replacements, bounded upload concurrency (5), target editor locking, wired status bar progress, Mermaid downscale/dark-theme fixes, CRLF frontmatter support, Qiniu Kodo Target path setting, and expanded unit + real-Obsidian integration coverage.

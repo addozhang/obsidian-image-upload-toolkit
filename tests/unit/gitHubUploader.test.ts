@@ -1,16 +1,5 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
-
-const octokitMocks = vi.hoisted(() => ({
-    getContent: vi.fn(),
-    createOrUpdateFileContents: vi.fn(),
-}));
-
-vi.mock("@octokit/rest", () => ({
-    Octokit: class {
-        repos = octokitMocks;
-    },
-}));
-
+import {afterEach, describe, expect, it, vi} from "vitest";
+import * as obsidian from "obsidian";
 import GitHubUploader from "../../src/uploader/github/gitHubUploader";
 
 function createUploader(path = ""): GitHubUploader {
@@ -23,74 +12,98 @@ function createUploader(path = ""): GitHubUploader {
 }
 
 describe("GitHubUploader", () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        octokitMocks.getContent.mockRejectedValue(new Error("Not found"));
-        octokitMocks.createOrUpdateFileContents.mockResolvedValue({});
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     it("serializes concurrent uploads to the same branch", async () => {
-        let finishFirstUpload: () => void;
-        const firstUpload = new Promise<void>(resolve => {
-            finishFirstUpload = resolve;
+        let finishFirstPut: () => void;
+        const firstPutGate = new Promise<void>(resolve => {
+            finishFirstPut = resolve;
         });
-        octokitMocks.createOrUpdateFileContents
-            .mockImplementationOnce(() => firstUpload)
-            .mockResolvedValueOnce({});
+
+        let putCount = 0;
+        let getCount = 0;
+        vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") {
+                getCount++;
+                return {status: 404, json: {message: "Not Found"}, text: ""};
+            }
+            putCount++;
+            if (putCount === 1) {
+                await firstPutGate;
+            }
+            return {status: 201, json: {content: {}}, text: ""};
+        }) as any);
 
         const uploader = createUploader();
         const first = uploader.upload(new File(["first"], "first.png"), "/first.png");
         const second = uploader.upload(new File(["second"], "second.png"), "/second.png");
 
         await vi.waitFor(() => {
-            expect(octokitMocks.createOrUpdateFileContents).toHaveBeenCalledTimes(1);
+            expect(putCount).toBe(1);
         });
-        expect(octokitMocks.getContent).toHaveBeenCalledTimes(1);
+        expect(getCount).toBe(1);
 
-        finishFirstUpload!();
+        finishFirstPut!();
         await expect(Promise.all([first, second])).resolves.toEqual([
             "https://raw.githubusercontent.com/owner/repo/main/first.png",
             "https://raw.githubusercontent.com/owner/repo/main/second.png",
         ]);
-        expect(octokitMocks.createOrUpdateFileContents).toHaveBeenCalledTimes(2);
+        expect(putCount).toBe(2);
     });
 
     it("continues the queue after an upload fails", async () => {
-        octokitMocks.createOrUpdateFileContents
-            .mockRejectedValueOnce(new Error("Conflict"))
-            .mockResolvedValueOnce({});
+        let putCount = 0;
+        vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") {
+                return {status: 404, json: {message: "Not Found"}, text: ""};
+            }
+            putCount++;
+            if (putCount === 1) {
+                return {status: 409, json: {message: "Conflict"}, text: "Conflict"};
+            }
+            return {status: 201, json: {}, text: ""};
+        }) as any);
 
         const uploader = createUploader();
         const first = uploader.upload(new File(["first"], "first.png"), "/first.png");
         const second = uploader.upload(new File(["second"], "second.png"), "/second.png");
 
-        await expect(first).rejects.toThrow("Conflict");
+        await expect(first).rejects.toThrow(/409.*Conflict/);
         await expect(second).resolves.toBe(
             "https://raw.githubusercontent.com/owner/repo/main/second.png",
         );
-        expect(octokitMocks.createOrUpdateFileContents).toHaveBeenCalledTimes(2);
+        expect(putCount).toBe(2);
     });
 
     it("uses the configured path template for the remote file path", async () => {
-        const uploader = createUploader("images/{year}/{filename}");
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {status: 201, json: {}, text: ""};
+        }) as any);
 
+        const uploader = createUploader("images/{year}/{filename}");
         const url = await uploader.upload(new File(["data"], "pic v1.png"), "/pic v1.png");
 
-        const call = octokitMocks.createOrUpdateFileContents.mock.calls[0][0];
-        expect(call.path).toMatch(/^images\/\d{4}\/pic v1\.png$/);
-        expect(url).toBe(
-            `https://raw.githubusercontent.com/owner/repo/main/${call.path.split('/').map(encodeURIComponent).join('/')}`,
-        );
+        const putCall = requestSpy.mock.calls.find(c => c[0].method === "PUT")![0];
+        expect(putCall.url).toMatch(/^https:\/\/api\.github\.com\/repos\/owner\/repo\/contents\/images\/\d{4}\/pic%20v1\.png$/);
+        expect(url).toMatch(/^https:\/\/raw\.githubusercontent\.com\/owner\/repo\/main\/images\/\d{4}\/pic%20v1\.png$/);
         expect(url).not.toContain("pic v1.png");
     });
 
-    it("encodes special characters in the returned raw URL", async () => {
-        const uploader = createUploader();
+    it("encodes special characters in both the API path and returned raw URL", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {status: 201, json: {}, text: ""};
+        }) as any);
 
+        const uploader = createUploader();
         const url = await uploader.upload(new File(["data"], "图片 名.png"), "/图片 名.png");
 
-        expect(octokitMocks.createOrUpdateFileContents).toHaveBeenCalledWith(
-            expect.objectContaining({path: "图片 名.png"}),
+        const putCall = requestSpy.mock.calls.find(c => c[0].method === "PUT")![0];
+        expect(putCall.url).toBe(
+            "https://api.github.com/repos/owner/repo/contents/%E5%9B%BE%E7%89%87%20%E5%90%8D.png",
         );
         expect(url).toBe(
             "https://raw.githubusercontent.com/owner/repo/main/%E5%9B%BE%E7%89%87%20%E5%90%8D.png",
@@ -98,28 +111,59 @@ describe("GitHubUploader", () => {
     });
 
     it("appends {filename} to a plain-folder path so uploads don't overwrite each other", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {status: 201, json: {}, text: ""};
+        }) as any);
+
         const folderUploader = createUploader("images");
         const nestedUploader = createUploader("images/{year}/{mon}");
 
         await folderUploader.upload(new File(["data"], "pic.png"), "/pic.png");
         await nestedUploader.upload(new File(["data"], "pic.png"), "/pic.png");
 
-        expect(octokitMocks.createOrUpdateFileContents.mock.calls[0][0].path)
-            .toMatch(/^images\/pic\.png$/);
-        expect(octokitMocks.createOrUpdateFileContents.mock.calls[1][0].path)
-            .toMatch(/^images\/\d{4}\/\d{2}\/pic\.png$/);
+        const putUrls = requestSpy.mock.calls.filter(c => c[0].method === "PUT").map(c => c[0].url);
+        expect(putUrls[0]).toMatch(/\/contents\/images\/pic\.png$/);
+        expect(putUrls[1]).toMatch(/\/contents\/images\/\d{4}\/\d{2}\/pic\.png$/);
     });
 
     it("passes the existing file sha when updating", async () => {
-        octokitMocks.getContent.mockResolvedValue({
-            data: {sha: "abc123"},
-        });
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") {
+                return {status: 200, json: {sha: "abc123"}, text: ""};
+            }
+            return {status: 200, json: {}, text: ""};
+        }) as any);
 
         const uploader = createUploader();
         await uploader.upload(new File(["data"], "first.png"), "/first.png");
 
-        expect(octokitMocks.createOrUpdateFileContents).toHaveBeenCalledWith(
-            expect.objectContaining({sha: "abc123"}),
-        );
+        const putCall = requestSpy.mock.calls.find(c => c[0].method === "PUT")![0];
+        const body = JSON.parse(putCall.body);
+        expect(body.sha).toBe("abc123");
+        expect(body.branch).toBe("main");
+        expect(body.content).toBe(Buffer.from("data").toString("base64"));
+    });
+
+    it("trims whitespace from repositoryName, branchName, and token", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {status: 201, json: {}, text: ""};
+        }) as any);
+
+        const uploader = new GitHubUploader({
+            repositoryName: " owner/repo ",
+            branchName: " main\n",
+            token: " token\n",
+            path: "",
+        });
+
+        const url = await uploader.upload(new File(["data"], "first.png"), "/first.png");
+
+        const putCall = requestSpy.mock.calls.find(c => c[0].method === "PUT")![0];
+        expect(putCall.url).toBe("https://api.github.com/repos/owner/repo/contents/first.png");
+        expect(putCall.headers.Authorization).toBe("Bearer token");
+        expect(JSON.parse(putCall.body).branch).toBe("main");
+        expect(url).toBe("https://raw.githubusercontent.com/owner/repo/main/first.png");
     });
 });
