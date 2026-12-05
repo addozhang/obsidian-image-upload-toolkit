@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import ImgurAnonymousUploader from "./imgurAnonymousUploader";
 
 function clientIdSettingDescription() {
@@ -28,9 +29,6 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
 export const IMGUR_PROVIDER: ProviderDescriptor = {
     store: ImageStore.IMGUR,
     build: settings => new ImgurAnonymousUploader(settings.imgurAnonymousSetting.clientId),
-    isHosted: url => {
-        const hostname = new URL(url).hostname;
-        return hostname.includes("imgur.com") || hostname.includes("i.imgur.com");
-    },
+    isHosted: url => UploaderUtils.matchesHost(url, "imgur.com", true),
     drawSettings,
 };

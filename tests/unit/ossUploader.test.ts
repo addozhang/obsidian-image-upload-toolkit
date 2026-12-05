@@ -55,4 +55,21 @@ describe("OssUploader", () => {
         const uploader = new OssUploader(baseSetting());
         await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow(/403/);
     });
+
+    it("percent-encodes # and ? in filenames and trims credentials", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({status: 200, text: ""} as any);
+
+        const uploader = new OssUploader(baseSetting({
+            accessKeyId: " key\n",
+            accessKeySecret: " secret ",
+            bucket: " blog ",
+        }));
+        const url = await uploader.upload(new File(["x"], "C# notes?v=1.png", {type: "image/png"}), "C# notes?v=1.png");
+
+        expect(requestSpy.mock.calls[0][0].url).toBe(
+            "https://blog.oss-cn-hangzhou.aliyuncs.com/C%23%20notes%3Fv%3D1.png",
+        );
+        expect(url).toBe("https://blog.oss-cn-hangzhou.aliyuncs.com/C%23%20notes%3Fv%3D1.png");
+        expect(requestSpy.mock.calls[0][0].headers.Authorization).toMatch(/^OSS key:/);
+    });
 });

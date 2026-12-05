@@ -2,9 +2,15 @@ import {App, Modal, setIcon} from "obsidian";
 
 interface NamedImage {
     name?: string;
+    path?: string;
 }
 
 type UploadStatus = "pending" | "success" | "failed";
+
+interface ImageStatusEntry {
+    label: string;
+    status: UploadStatus;
+}
 
 export default class UploadProgressModal extends Modal {
     private totalImages: number = 0;
@@ -16,7 +22,7 @@ export default class UploadProgressModal extends Modal {
     private summaryEl: HTMLElement | null = null;
     private imageListEl: HTMLElement;
     private statusEl: HTMLElement;
-    private imageStatus: Map<string, UploadStatus> = new Map();
+    private imageStatus: Map<string, ImageStatusEntry> = new Map();
     private autoCloseTimer: number | null = null;
 
     constructor(app: App) {
@@ -41,10 +47,15 @@ export default class UploadProgressModal extends Modal {
             this.totalImages = images;
         } else {
             this.totalImages = images.length;
-            // Initialize image status map
+            // Key by unique path when available so same-named images in
+            // different folders do not overwrite each other's status.
             images.forEach(img => {
-                if (img.name) {
-                    this.imageStatus.set(img.name, "pending");
+                const key = img.path || img.name;
+                if (key) {
+                    this.imageStatus.set(key, {
+                        label: img.name || key,
+                        status: "pending",
+                    });
                 }
             });
         }
@@ -85,12 +96,15 @@ export default class UploadProgressModal extends Modal {
     
     /**
      * Update progress for a specific image or increment the overall progress
-     * @param imageName Optional image name
+     * @param imageKey Optional unique image key (path or name)
      * @param success Whether the upload was successful
      */
-    public updateProgress(imageName?: string, success: boolean = true): void {
-        if (imageName && this.imageStatus.has(imageName)) {
-            this.imageStatus.set(imageName, success ? "success" : "failed");
+    public updateProgress(imageKey?: string, success: boolean = true): void {
+        if (imageKey && this.imageStatus.has(imageKey)) {
+            const entry = this.imageStatus.get(imageKey);
+            if (entry) {
+                entry.status = success ? "success" : "failed";
+            }
         }
 
         this.completedImages++;
@@ -101,7 +115,7 @@ export default class UploadProgressModal extends Modal {
         }
 
         // Update progress bar
-        const percent = this.totalImages > 0 ? (this.completedImages / this.totalImages) * 100 : 0;
+        const percent = this.totalImages > 0 ? Math.min(100, (this.completedImages / this.totalImages) * 100) : 0;
         this.progressBarEl.style.width = `${percent}%`;
         if (this.failureCount > 0) {
             this.progressBarEl.classList.add("has-failures");
@@ -111,7 +125,7 @@ export default class UploadProgressModal extends Modal {
         this.updateProgressText();
 
         // Update image list if we have it
-        if (this.imageListEl && imageName) {
+        if (this.imageListEl && imageKey) {
             this.renderImageList();
         }
 
@@ -178,15 +192,15 @@ export default class UploadProgressModal extends Modal {
 
         this.imageListEl.empty();
 
-        for (const [name, status] of this.imageStatus.entries()) {
+        for (const [, entry] of this.imageStatus.entries()) {
             const itemEl = this.imageListEl.createDiv({cls: "image-item"});
 
             // Status icon
             const iconContainer = itemEl.createSpan({cls: "image-status-icon"});
-            if (status === "success") {
+            if (entry.status === "success") {
                 setIcon(iconContainer, "check-circle");
                 iconContainer.classList.add("success");
-            } else if (status === "failed") {
+            } else if (entry.status === "failed") {
                 setIcon(iconContainer, "x-circle");
                 iconContainer.classList.add("failed");
             } else {
@@ -195,7 +209,7 @@ export default class UploadProgressModal extends Modal {
             }
 
             // Image name
-            itemEl.createSpan({text: name, cls: "image-name"});
+            itemEl.createSpan({text: entry.label, cls: "image-name"});
         }
     }
 }

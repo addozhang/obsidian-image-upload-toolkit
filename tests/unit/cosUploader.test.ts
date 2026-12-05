@@ -59,4 +59,19 @@ describe("CosUploader", () => {
         const uploader = new CosUploader(baseSetting());
         await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow(/500/);
     });
+
+    it("trims whitespace from credentials, bucket, and region", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({status: 200, text: ""} as any);
+
+        const uploader = new CosUploader(baseSetting({
+            region: " ap-guangzhou ",
+            bucket: " blog-1250000000\n",
+            secretId: " id ",
+            secretKey: " key\n",
+        }));
+        const url = await uploader.upload(new File(["x"], "a.png"), "a.png");
+
+        expect(url).toBe("https://blog-1250000000.cos.ap-guangzhou.myqcloud.com/a.png");
+        expect(requestSpy.mock.calls[0][0].headers.Authorization).toContain("q-ak=id");
+    });
 });

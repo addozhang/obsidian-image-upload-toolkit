@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import B2Uploader from "./b2Uploader";
 
 function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
@@ -17,10 +18,13 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
     new Setting(parentEl)
         .setName('Backblaze B2 secret access key')
         .setDesc('Your Backblaze B2 application key.')
-        .addText(text => text
-            .setPlaceholder('Enter your application key')
-            .setValue(plugin.settings.b2Setting?.secretAccessKey || '')
-            .onChange(value => plugin.settings.b2Setting.secretAccessKey = value));
+        .addText(text => {
+            text
+                .setPlaceholder('Enter your application key')
+                .setValue(plugin.settings.b2Setting?.secretAccessKey || '')
+                .onChange(value => plugin.settings.b2Setting.secretAccessKey = value);
+            text.inputEl.type = "password";
+        });
 
     new Setting(parentEl)
         .setName('Backblaze B2 region')
@@ -62,11 +66,10 @@ export const BACKBLAZE_B2_PROVIDER: ProviderDescriptor = {
     store: ImageStore.BACKBLAZE_B2,
     build: settings => new B2Uploader(settings.b2Setting),
     isHosted: (url, settings) => {
-        const hostname = new URL(url).hostname;
         if (settings.b2Setting?.customDomainName) {
-            return hostname.includes(settings.b2Setting.customDomainName);
+            return UploaderUtils.matchesHost(url, settings.b2Setting.customDomainName);
         }
-        return hostname.includes("backblazeb2.com");
+        return UploaderUtils.matchesHost(url, "backblazeb2.com", true);
     },
     drawSettings,
 };

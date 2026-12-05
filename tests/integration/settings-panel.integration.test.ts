@@ -22,7 +22,7 @@ describe("image-upload-toolkit settings panel (integration)", () => {
     it("renders every provider's settings section without throwing", async () => {
         await openObsidianSettingsTab({tabId: PLUGIN_ID, vaultPath: vault.path});
 
-        const results: Array<{id: string; ok: boolean; textLength: number}> = [];
+        const results: Array<{id: string; ok: boolean; textLength: number; passwordInputs: number; hasTargetPath: boolean}> = [];
         for (const id of STORE_IDS) {
             const result = await evalInObsidian({
                 input: {pluginId: PLUGIN_ID, storeId: id},
@@ -36,7 +36,9 @@ describe("image-upload-toolkit settings panel (integration)", () => {
                     plugin.settings.imageStore = storeId;
                     tab.display();
                     const text = tab.containerEl?.textContent ?? "";
-                    return {ok: text.length > 200, textLength: text.length};
+                    const passwordInputs = tab.containerEl?.querySelectorAll('input[type="password"]')?.length ?? 0;
+                    const hasTargetPath = /target path/i.test(text);
+                    return {ok: text.length > 200, textLength: text.length, passwordInputs, hasTargetPath};
                 },
                 vaultPath: vault.path,
             });
@@ -57,5 +59,15 @@ describe("image-upload-toolkit settings panel (integration)", () => {
         const broken = results.filter((r) => !r.ok);
         expect(broken, `sections with no/minimal content: ${JSON.stringify(broken)}`).toEqual([]);
         expect(results).toHaveLength(STORE_IDS.length);
+
+        // Every provider with a secret credential masks it as type="password"
+        // (Imgur anonymous only uses a public Client ID).
+        for (const r of results) {
+            if (r.id !== "IMGUR") {
+                expect(r.passwordInputs, `expected password input for ${r.id}`).toBeGreaterThanOrEqual(1);
+            }
+        }
+        // Qiniu Kodo exposes Target path in the settings panel
+        expect(results.find((r) => r.id === "QINIU_KUDO")?.hasTargetPath).toBe(true);
     });
 });

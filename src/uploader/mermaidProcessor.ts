@@ -70,12 +70,12 @@ export default class MermaidProcessor {
                 const file = new File([pngBlob], `${id}.png`, { type: "image/png" });
                 const url = await this.uploader.upload(file, `${id}.png`);
                 generatedUrls.add(url);
-                value = value.replace(match[0], `![mermaid](${url})`);
+                value = value.replace(match[0], () => `![mermaid](${url})`);
             } catch (e) {
                 const msg = `Failed to render mermaid block ${i + 1}: ${errorMessage(e)}`;
                 console.warn(`MermaidProcessor: ${msg}`);
                 new Notice(msg, 8000);
-                value = value.replace(match[0], `<!-- mermaid render failed: block ${i + 1} -->`);
+                value = value.replace(match[0], () => `<!-- mermaid render failed: block ${i + 1} -->`);
             } finally {
                 activeDocument.getElementById(id)?.remove();
                 activeDocument.getElementById(`d${id}`)?.remove();
@@ -94,8 +94,9 @@ export default class MermaidProcessor {
             img.onload = () => {
                 let canvasWidth = img.naturalWidth * scale;
                 let canvasHeight = img.naturalHeight * scale;
+                let downscale = 1;
                 if (canvasWidth > MAX_CANVAS_DIMENSION || canvasHeight > MAX_CANVAS_DIMENSION) {
-                    const downscale = Math.min(
+                    downscale = Math.min(
                         MAX_CANVAS_DIMENSION / canvasWidth,
                         MAX_CANVAS_DIMENSION / canvasHeight
                     );
@@ -107,9 +108,14 @@ export default class MermaidProcessor {
                 canvas.width = canvasWidth;
                 canvas.height = canvasHeight;
                 const ctx = canvas.getContext("2d");
-                ctx.fillStyle = "#ffffff";
+                if (!ctx) {
+                    reject(new Error("Failed to acquire 2D canvas context"));
+                    return;
+                }
+                ctx.fillStyle = this.theme === "dark" ? "#1e1e1e" : "#ffffff";
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
-                ctx.scale(scale, scale);
+                const effectiveScale = scale * downscale;
+                ctx.scale(effectiveScale, effectiveScale);
                 ctx.drawImage(img, 0, 0);
                 canvas.toBlob((blob) => {
                     if (blob) resolve(blob);
@@ -156,7 +162,8 @@ export default class MermaidProcessor {
 
             const styledEl = fo.querySelector("span, div, p");
             const computed = styledEl ? activeWindow.getComputedStyle(styledEl) : null;
-            const fontSize = parseFloat(computed?.fontSize || "14");
+            const parsedFontSize = parseFloat(computed?.fontSize || "14");
+            const fontSize = Number.isFinite(parsedFontSize) && parsedFontSize > 0 ? parsedFontSize : 14;
             const fontFamily = computed?.fontFamily || "sans-serif";
             const fill = computed?.color || "#333";
 

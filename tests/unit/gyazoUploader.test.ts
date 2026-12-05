@@ -111,4 +111,26 @@ describe("GyazoUploader", () => {
         await expect(uploader.upload(new File(["hello"], "image.png"), "/tmp/image.png"))
             .rejects.toEqual(new ApiError("Gyazo upload succeeded but response missing 'url' field"));
     });
+
+    it("passes throw: false, trims accessToken, and sanitizes quotes/CRLF in filename", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {url: "https://i.gyazo.com/ok.png"},
+            text: "",
+        } as any);
+
+        const uploader = new GyazoUploader({
+            accessToken: "  test-token\n",
+            accessPolicy: "anyone",
+            desc: "",
+        });
+
+        await uploader.upload(new File(["hello"], 'bad"\r\nname.png'), '/tmp/bad.png');
+
+        const req = requestSpy.mock.calls[0][0];
+        expect(req.throw).toBe(false);
+        expect(req.headers.Authorization).toBe("Bearer test-token");
+        const bodyText = getBodyText(req.body);
+        expect(bodyText).not.toContain('filename="bad"\r\n');
+    });
 });

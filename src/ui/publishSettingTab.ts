@@ -18,7 +18,6 @@ export default class PublishSettingTab extends PluginSettingTab {
         this.plugin.settings.imageStore = ImageStore.normalizeId(this.plugin.settings.imageStore);
 
         // ── General ──
-        ;
 
         new Setting(containerEl)
             .setName("Use image name as alt text")
@@ -40,7 +39,7 @@ export default class PublishSettingTab extends PluginSettingTab {
 
         new Setting(containerEl)
             .setName("Ignore note properties")
-            .setDesc("Where to ignore note properties when copying to clipboard. This won't affect original note.")
+            .setDesc("Whether to ignore note properties when copying to clipboard. This won't affect original note.")
             .addToggle(toggle =>
                 toggle
                     .setValue(this.plugin.settings.ignoreProperties)

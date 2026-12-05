@@ -3,16 +3,6 @@ import {createHash, createHmac} from "crypto";
 import ImageUploader from "../imageUploader";
 import {UploaderUtils} from "../uploaderUtils";
 
-const EXTENSION_MIME_MAP: Record<string, string> = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    gif: "image/gif",
-    svg: "image/svg+xml",
-    webp: "image/webp",
-    bmp: "image/bmp",
-};
-
 const SIGN_LIFETIME_SECONDS = 600;
 
 export default class CosUploader implements ImageUploader {
@@ -27,18 +17,18 @@ export default class CosUploader implements ImageUploader {
     constructor(setting: CosSetting) {
         this.pathTmpl = setting.path;
         this.customDomainName = setting.customDomainName;
-        this.bucket = setting.bucket;
-        this.region = setting.region;
-        this.secretId = setting.secretId;
-        this.secretKey = setting.secretKey;
+        this.bucket = UploaderUtils.trimCredential(setting.bucket);
+        this.region = UploaderUtils.trimCredential(setting.region);
+        this.secretId = UploaderUtils.trimCredential(setting.secretId);
+        this.secretKey = UploaderUtils.trimCredential(setting.secretKey);
     }
 
     async upload(image: File, fullPath: string): Promise<string> {
         const key = UploaderUtils.generateName(this.pathTmpl, image.name).replace(/^\/+/, "");
         const body = await image.arrayBuffer();
-        const contentType = this.resolveContentType(image);
+        const contentType = UploaderUtils.resolveContentType(image);
         const host = `${this.bucket}.cos.${this.region}.myqcloud.com`;
-        const url = `https://${host}/${encodePathKey(key)}`;
+        const url = `https://${host}/${UploaderUtils.encodePathKey(key)}`;
         const authorization = this.buildAuthorization("put", `/${key}`, host);
 
         const response = await requestUrl({
@@ -91,22 +81,6 @@ export default class CosUploader implements ImageUploader {
             `q-signature=${signature}`,
         ].join("&");
     }
-
-    private resolveContentType(image: File): string {
-        if (image.type) {
-            return image.type;
-        }
-        const ext = image.name.split(".").pop()?.toLowerCase() ?? "";
-        return EXTENSION_MIME_MAP[ext] || "application/octet-stream";
-    }
-}
-
-/**
- * Encode an object key for inclusion in a COS URL. Slashes are preserved as
- * path separators; every other segment is percent-encoded.
- */
-function encodePathKey(key: string): string {
-    return key.split("/").map(encodeURIComponent).join("/");
 }
 
 export interface CosSetting {

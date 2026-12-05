@@ -75,6 +75,124 @@ describe("image-upload-toolkit (integration)", () => {
         expect(info.hasUploader).toBe(true);
     });
 
+    it("deduplicates uploads and rewrites all syntax variants + mermaid dark theme in real Obsidian", async () => {
+        const stamp = Date.now();
+        const imageName = `iut-local-${stamp}.png`;
+        const noteName = `iut-local-note-${stamp}.md`;
+
+        const outcome = await evalInObsidian({
+            input: {pluginId: PLUGIN_ID, b64: ONE_BY_ONE_PNG_BASE64, imageName, noteName},
+            callback: async ({app, pluginId, b64, imageName, noteName}) => {
+                const a = app as any;
+                const plugin = a.plugins.plugins[pluginId];
+                const origSettings = JSON.parse(JSON.stringify(plugin.settings));
+                const origWriteText = navigator.clipboard.writeText.bind(navigator.clipboard);
+
+                const uploaded: Array<{name: string; size: number; type: string}> = [];
+                let copiedText = "";
+
+                try {
+                    const bin = atob(b64);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    await a.vault.adapter.writeBinary(imageName, bytes.buffer.slice(0));
+
+                    const markdown = [
+                        "---",
+                        "title: crlf test",
+                        "---",
+                        `![[${imageName}]]`,
+                        `![[${imageName}|200]]`,
+                        `![alt one](${imageName})`,
+                        "```mermaid",
+                        "flowchart LR",
+                        "  A-->B",
+                        "```",
+                    ].join("\r\n");
+
+                    await a.vault.create(noteName, markdown);
+                    const note = a.vault.getAbstractFileByPath(noteName);
+                    const leaf = a.workspace.getLeaf(true);
+                    await leaf.openFile(note);
+                    leaf.view.editor.setValue(markdown);
+
+                    for (let i = 0; i < 20; i++) {
+                        if (a.metadataCache.getFirstLinkpathDest(imageName, noteName)) break;
+                        await new Promise((r: (v: void) => void) => setTimeout(r, 200));
+                    }
+
+                    plugin.settings.convertMermaid = true;
+                    plugin.settings.mermaidTheme = "dark";
+                    plugin.settings.ignoreProperties = true;
+                    plugin.settings.replaceOriginalDoc = true;
+                    plugin.settings.showProgressModal = false;
+                    plugin.setupImageUploader();
+
+                    // Stub uploader and clipboard inside renderer so this runs offline with zero cloud creds
+                    const stubUploader = {
+                        upload: async (file: File) => {
+                            uploaded.push({name: file.name, size: file.size, type: file.type});
+                            return `https://cdn.example.test/${encodeURIComponent(file.name)}`;
+                        },
+                    };
+                    plugin.imageUploader = stubUploader;
+                    plugin.imageTagProcessor.imageUploader = stubUploader;
+                    navigator.clipboard.writeText = async (text: string) => {
+                        copiedText = text;
+                    };
+
+                    await plugin.imageTagProcessor.process("PUBLISH");
+                    const editorAfter = leaf.view.editor.getValue() as string;
+
+                    // Also verify setupImageUploader clears stale uploader on invalid store
+                    plugin.settings.imageStore = "NON_EXISTENT_STORE";
+                    plugin.setupImageUploader();
+                    const clearedOnInvalidStore = plugin.imageUploader === null;
+
+                    return {
+                        uploaded,
+                        copiedText,
+                        editorAfter,
+                        clearedOnInvalidStore,
+                    };
+                } finally {
+                    navigator.clipboard.writeText = origWriteText;
+                    Object.assign(plugin.settings, origSettings);
+                    plugin.setupImageUploader();
+                    for (const leaf of a.workspace.getLeavesOfType("markdown")) {
+                        if (leaf.view?.getFile?.()?.path === noteName) leaf.detach();
+                    }
+                    const note = a.vault.getAbstractFileByPath(noteName);
+                    if (note) await a.vault.delete(note, true);
+                    const img = a.vault.getAbstractFileByPath(imageName);
+                    if (img) await a.vault.delete(img, true);
+                }
+            },
+            vaultPath: vault.path,
+        });
+
+        // 1 mermaid PNG + 1 deduplicated local PNG (referenced 3 ways!)
+        expect(outcome.uploaded).toHaveLength(2);
+        const mermaidUpload = outcome.uploaded.find((u: any) => u.name.startsWith("mermaid-export-"));
+        const localUpload = outcome.uploaded.find((u: any) => u.name === imageName);
+        expect(mermaidUpload).toBeDefined();
+        expect(mermaidUpload.size).toBeGreaterThan(100);
+        expect(localUpload).toBeDefined();
+
+        // CRLF frontmatter stripped from clipboard output
+        expect(outcome.copiedText).not.toContain("title: crlf test");
+        // Mermaid block converted to image in clipboard output
+        expect(outcome.copiedText).not.toContain("```mermaid");
+        expect(outcome.copiedText).toContain("![mermaid](https://cdn.example.test/mermaid-export-");
+        // All 3 syntax variants of the same image rewritten in both clipboard and editor
+        const expectedUrl = `https://cdn.example.test/${encodeURIComponent(imageName)}`;
+        expect(outcome.copiedText.split(expectedUrl).length - 1).toBe(3);
+        expect(outcome.editorAfter.split(expectedUrl).length - 1).toBe(3);
+        expect(outcome.editorAfter).not.toContain(`![[${imageName}`);
+        // Invalid store cleared stale uploader
+        expect(outcome.clearedOnInvalidStore).toBe(true);
+    });
+
     it.skipIf(!hasCreds)("uploads a sentinel with the path template applied", async () => {
         const result = await evalInObsidian({
             input: {pluginId: PLUGIN_ID, b64: ONE_BY_ONE_PNG_BASE64},
@@ -241,9 +359,9 @@ describe("image-upload-toolkit (integration)", () => {
         // the embed (backslash-size suffix included) is fully replaced
         expect(editorValue).not.toContain("\\|236");
         expect(editorValue).not.toContain("]]");
-        // the surrounding table structure survives
-        expect(editorValue).toContain("| 1 |");
-        expect(editorValue).toContain("| # | group |");
+        // the surrounding table structure survives (Obsidian's table editor may pad columns)
+        expect(editorValue).toMatch(/\|\s*1\s*\|/);
+        expect(editorValue).toMatch(/\|\s*#\s*\|\s*group\s*\|/);
 
         const remote = await fetch(remoteUrl);
         expect(remote.status).toBe(200);

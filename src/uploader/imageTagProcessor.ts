@@ -13,7 +13,9 @@ export const MD_REGEX = /!\[([^\]]*)\]\(([^)]*)\)/g;
 // The size suffix `|NNN` may be escaped as `\|NNN` when the embed sits inside
 // a table (unescaped `|` would break the table row), so both forms are accepted.
 export const WIKI_REGEX = /!\[\[([^\]|#]*\.(png|jpg|jpeg|gif|svg|webp|excalidraw))(#[^\]|]*)?(\\?\|[^\]]*)?\]\]/gi;
-export const PROPERTIES_REGEX = /^---[\s\S]+?---\n/;
+export const PROPERTIES_REGEX = /^---\r?\n(?:[\s\S]*?\r?\n)?---\r?\n?/;
+
+const UPLOAD_CONCURRENCY = 5;
 
 export function isAlreadyHosted(url: string, settings: PublishSettings): boolean {
     try {
@@ -29,6 +31,7 @@ interface Image {
     path: string;
     url: string;
     source: string;
+    sources: string[];
     isWebImage?: boolean; // Flag to indicate if this is a web image
 }
 
@@ -36,6 +39,7 @@ interface Image {
 export interface ReplacementImage {
     name: string;
     source: string;
+    sources?: string[];
     url: string;
 }
 
@@ -50,7 +54,13 @@ export function applyReplacements(text: string, images: ReplacementImage[], imag
         const altText = imageAltText
             ? path.parse(image.name)?.name?.replaceAll("-", " ")?.replaceAll("_", " ")
             : '';
-        result = result.replaceAll(image.source, `![${altText}](${image.url})`);
+        const replacement = `![${altText}](${image.url})`;
+        const sources = image.sources && image.sources.length > 0 ? image.sources : [image.source];
+        for (const src of sources) {
+            // Use a callback so `$` sequences in filenames/URLs (`$$`, `$&`, etc.)
+            // are inserted literally rather than interpreted as replacement patterns.
+            result = result.replaceAll(src, () => replacement);
+        }
     }
     return result;
 }
@@ -68,21 +78,32 @@ export default class ImageTagProcessor {
     private readonly imageUploader: ImageUploader;
     private settings: PublishSettings;
     private adapter: FileSystemAdapter;
-    private progressModal: UploadProgressModal | null = null;
     private readonly useModal: boolean = true; // Set to true to use modal, false to use status bar
+    private readonly statusBarItem?: HTMLElement;
 
-    constructor(app: App, settings: PublishSettings, imageUploader: ImageUploader, useModal: boolean = true) {
+    constructor(
+        app: App,
+        settings: PublishSettings,
+        imageUploader: ImageUploader,
+        useModal: boolean = true,
+        statusBarItem?: HTMLElement,
+    ) {
         this.app = app;
         this.adapter = this.app.vault.adapter as FileSystemAdapter;
         this.settings = settings;
         this.imageUploader = imageUploader;
         this.useModal = useModal;
+        this.statusBarItem = statusBarItem;
     }
 
     public async process(action: string): Promise<void> {
-        let value = this.getValue();
+        // Lock onto the active editor/file at the start of publish so switching
+        // tabs mid-upload never mutates a different note.
+        const targetEditor = this.getEditor();
+        const sourceFilePath = this.app.workspace.getActiveFile()?.path || "";
+        let value = targetEditor ? targetEditor.getValue() : "";
         const basePath = this.adapter.getBasePath();
-        const promises: Promise<Image>[] = [];
+
         // Convert mermaid code blocks to images if enabled
         let mermaidUrls = new Set<string>();
         if (this.settings.convertMermaid) {
@@ -92,113 +113,110 @@ export default class ImageTagProcessor {
             mermaidUrls = result.generatedUrls;
         }
 
-        const images = this.getImageLists(value, mermaidUrls);
+        const images = this.getImageLists(value, mermaidUrls, sourceFilePath);
         const uploader = this.imageUploader;
-        
-        // Initialize progress display
+
+        // Keep modal local to this invocation so overlapping publishes cannot
+        // cross-contaminate progress counters.
+        let progressModal: UploadProgressModal | null = null;
         if (this.useModal && images.length > 0) {
-            this.progressModal = new UploadProgressModal(this.app);
-            this.progressModal.open();
-            this.progressModal.initialize(images);
+            progressModal = new UploadProgressModal(this.app);
+            progressModal.open();
+            progressModal.initialize(images);
         }
-        
-        for (const image of images) {
-            // Handle web images differently
-            if (image.isWebImage) {
-                promises.push((async (): Promise<Image> => {
-                    try {
-                        // Download the web image
-                        const downloadResult = await WebImageDownloader.download(image.path);
-                        const file = new File([downloadResult.buffer], downloadResult.filename);
-                        
-                        // Upload to cloud storage - use just the filename as fullPath for web images
-                        // since they don't have a real file system path
-                        const imgUrl = await uploader.upload(file, downloadResult.filename);
-                        image.url = imgUrl;
-                        
-                        // Update progress on successful upload
-                        if (this.progressModal) {
-                            this.progressModal.updateProgress(image.name, true);
-                        }
-                        return image;
-                    } catch (e) {
-                        // Update progress on failed upload
-                        if (this.progressModal) {
-                            this.progressModal.updateProgress(image.name, false);
-                        }
-                        const errorMessageText = `Upload web image ${image.path} failed: ${errorMessage(e)}`;
-                        new Notice(errorMessageText, 10000);
-                        console.error('Web image upload error:', e);
-                        throw new Error(errorMessageText);
-                    }
-                })());
-                continue;
+
+        let completedCount = 0;
+        let failedCount = 0;
+        const updateStatusBar = (done = false): void => {
+            if (this.useModal || !this.statusBarItem || images.length === 0) return;
+            if (!done) {
+                this.statusBarItem.setText(`Uploading images (${completedCount}/${images.length})...`);
+            } else if (failedCount > 0) {
+                this.statusBarItem.setText(`Uploaded ${completedCount - failedCount}/${images.length} images (${failedCount} failed)`);
+                activeWindow.setTimeout(() => this.statusBarItem?.setText(""), 5000);
+            } else {
+                this.statusBarItem.setText(`Uploaded ${images.length} image(s)`);
+                activeWindow.setTimeout(() => this.statusBarItem?.setText(""), 5000);
             }
-            
-            // Handle local images
+        };
+
+        const reportProgress = (image: Image, success: boolean): void => {
+            completedCount++;
+            if (!success) failedCount++;
+            if (progressModal) {
+                progressModal.updateProgress(image.path, success);
+            }
+            updateStatusBar(completedCount >= images.length);
+        };
+
+        if (images.length > 0) {
+            updateStatusBar(false);
+        }
+
+        const uploadOne = async (image: Image): Promise<Image | null> => {
+            if (image.isWebImage) {
+                try {
+                    const downloadResult = await WebImageDownloader.download(image.path);
+                    const fileOptions = downloadResult.contentType ? {type: downloadResult.contentType} : undefined;
+                    const file = new File([downloadResult.buffer], downloadResult.filename, fileOptions);
+                    const imgUrl = await uploader.upload(file, downloadResult.filename);
+                    image.url = imgUrl;
+                    reportProgress(image, true);
+                    return image;
+                } catch (e) {
+                    reportProgress(image, false);
+                    const errorMessageText = `Upload web image ${image.path} failed: ${errorMessage(e)}`;
+                    new Notice(errorMessageText, 10000);
+                    console.error('Web image upload error:', e);
+                    return null;
+                }
+            }
+
             if (this.app.vault.getAbstractFileByPath(normalizePath(image.path)) == null) {
                 new Notice(`Can NOT locate ${image.name} with ${image.path}, please check image path or attachment option in plugin setting!`, 10000);
                 console.warn(`${normalizePath(image.path)} not exist`);
-                // Update the progress modal with the failure
-                if (this.progressModal) {
-                    this.progressModal.updateProgress(image.name, false);
-                }
-                continue; // Skip to the next image
+                reportProgress(image, false);
+                return null;
             }
-            
+
+            let buf: ArrayBuffer;
             try {
-                const buf = await this.adapter.readBinary(image.path);
-                promises.push(new Promise<Image>((resolve, reject) => {
-                    uploader.upload(new File([buf], image.name), basePath + '/' + image.path)
-                        .then(imgUrl => {
-                            image.url = imgUrl;
-                            // Update progress on successful upload
-                            if (this.progressModal) {
-                                this.progressModal.updateProgress(image.name, true);
-                            }
-                            resolve(image);
-                        })
-                        .catch(e => {
-                            // Also update progress on failed upload
-                            if (this.progressModal) {
-                                this.progressModal.updateProgress(image.name, false);
-                            }
-                            const errorMessageText = `Upload ${image.path} failed, remote server returned an error: ${errorMessage(e)}`;
-                            new Notice(errorMessageText, 10000);
-                            reject(new Error(errorMessageText));
-                        });
-                }));
+                buf = await this.adapter.readBinary(image.path);
             } catch (error) {
                 console.error(`Failed to read file: ${image.path}`, error);
                 new Notice(`Failed to read file: ${image.path}`, 5000);
+                reportProgress(image, false);
+                return null;
             }
-        }
 
-        if (promises.length === 0) {
-            if (this.progressModal) {
-                this.progressModal.close();
+            try {
+                const imgUrl = await uploader.upload(new File([buf], image.name), basePath + '/' + image.path);
+                image.url = imgUrl;
+                reportProgress(image, true);
+                return image;
+            } catch (e) {
+                reportProgress(image, false);
+                const errorMessageText = `Upload ${image.path} failed, remote server returned an error: ${errorMessage(e)}`;
+                new Notice(errorMessageText, 10000);
+                console.error(errorMessageText);
+                return null;
             }
-            // Still proceed to output — mermaid conversion may have transformed the value
-            // even though no local/web images need uploading
-        }
+        };
 
         let successfulImages: Image[] = [];
-        if (promises.length > 0) {
-            const results = await Promise.all(promises.map(p => p.catch(e => {
-                console.error(e);
-                return null;
-            })));
-            successfulImages = results.filter(img => img !== null) as Image[];
+        if (images.length > 0) {
+            const results = await this.runWithConcurrency(images, UPLOAD_CONCURRENCY, uploadOne);
+            successfulImages = results.filter((img): img is Image => img !== null);
             value = applyReplacements(value, successfulImages, this.settings.imageAltText);
         }
 
-        if (this.getEditor()) {
+        if (targetEditor) {
             const replacementTargets = this.settings.replaceOriginalDoc
                 ? successfulImages
                 : successfulImages.filter(img => img.isWebImage);
             if (replacementTargets.length > 0) {
-                const docValue = applyReplacements(this.getValue(), replacementTargets, this.settings.imageAltText);
-                this.getEditor()?.setValue(docValue);
+                const docValue = applyReplacements(targetEditor.getValue(), replacementTargets, this.settings.imageAltText);
+                targetEditor.setValue(docValue);
             }
         }
 
@@ -216,13 +234,31 @@ export default class ImageTagProcessor {
         }
     }
 
-    private getImageLists(value: string, mermaidUrls: Set<string> = new Set()): Image[] {
+    private async runWithConcurrency<T, R>(
+        items: T[],
+        limit: number,
+        worker: (item: T) => Promise<R>,
+    ): Promise<R[]> {
+        const results = new Array<R>(items.length);
+        let nextIndex = 0;
+        const workerCount = Math.min(Math.max(1, limit), items.length);
+        const runners = Array.from({length: workerCount}, async () => {
+            while (nextIndex < items.length) {
+                const currentIndex = nextIndex++;
+                results[currentIndex] = await worker(items[currentIndex]);
+            }
+        });
+        await Promise.all(runners);
+        return results;
+    }
+
+    private getImageLists(value: string, mermaidUrls: Set<string> = new Set(), sourceFilePath?: string): Image[] {
         const images: Image[] = [];
         
         try {
             const wikiMatches = value.matchAll(WIKI_REGEX);
             for (const match of wikiMatches) {
-                this.processMatched(match[1], match[0], images);
+                this.processMatched(match[1], match[0], images, sourceFilePath);
             }
             
             const mdMatches = value.matchAll(MD_REGEX);
@@ -245,8 +281,14 @@ export default class ImageTagProcessor {
                     continue;
                 }
 
-                const decodedName = decodeURI(imageUrl);
-                this.processMatched(decodedName, match[0], images);
+                let decodedName = imageUrl;
+                try {
+                    decodedName = decodeURI(imageUrl);
+                } catch {
+                    // Keep raw path when filename contains a literal unencoded `%`
+                    decodedName = imageUrl;
+                }
+                this.processMatched(decodedName, match[0], images, sourceFilePath);
             }
         } catch (error) {
             console.error("Error processing image lists:", error);
@@ -255,16 +297,22 @@ export default class ImageTagProcessor {
         return images;
     }
 
-    private processMatched(path: string, src: string, images: Image[]){    
+    private processMatched(imagePath: string, src: string, images: Image[], sourceFilePath?: string) {
         try {
-            const {resolvedPath, name} = this.resolveImagePath(path);
-            // check the item with same resolvedPath 
+            const {resolvedPath, name} = this.resolveImagePath(imagePath, sourceFilePath);
+            // Deduplicate uploads by resolvedPath while keeping every distinct
+            // source tag (e.g. `![[a.png]]` and `![[a.png|300]]`) for replacement.
             const existingImage = images.find(image => image.path === resolvedPath);
-            if (!existingImage) {
+            if (existingImage) {
+                if (!existingImage.sources.includes(src)) {
+                    existingImage.sources.push(src);
+                }
+            } else {
                 images.push({
                     name,
                     path: resolvedPath,
                     source: src,
+                    sources: [src],
                     url: '',
                 });
             }
@@ -284,13 +332,24 @@ export default class ImageTagProcessor {
             const segments = pathname.split('/').filter(s => s.length > 0);
             const name = segments.length > 0 ? segments[segments.length - 1] : `web-image-${Date.now()}`;
             
-            // Check if already in list
+            // Deduplicate uploads by URL while keeping every distinct source tag
             const existingImage = images.find(image => image.path === url);
-            if (!existingImage) {
+            if (existingImage) {
+                if (!existingImage.sources.includes(src)) {
+                    existingImage.sources.push(src);
+                }
+            } else {
+                let decodedName = name;
+                try {
+                    decodedName = decodeURIComponent(name);
+                } catch {
+                    decodedName = name;
+                }
                 images.push({
-                    name: decodeURIComponent(name),
+                    name: decodedName,
                     path: url, // Store the URL as path for web images
                     source: src,
+                    sources: [src],
                     url: '',
                     isWebImage: true
                 });
@@ -304,13 +363,13 @@ export default class ImageTagProcessor {
         return isAlreadyHosted(url, this.settings);
     }
 
-    private resolveImagePath(imageName: string): ResolvedImagePath {
+    private resolveImagePath(imageName: string, sourceFilePath?: string): ResolvedImagePath {
         // Obsidian attachment folder options:
         // 1. Vault folder: "/image.png"
         // 2. In the folder specified below: such as "Attachments", then "Attachments/image.png"
         // 3. Same folder as current file: "./image.png"
         // 4. In subfolder under current folder: such as "attachments", then "attachments/image.png"
-        const sourcePath = this.app.workspace.getActiveFile()?.path || "";
+        const sourcePath = sourceFilePath ?? this.app.workspace.getActiveFile()?.path ?? "";
         const targetFile = this.app.metadataCache.getFirstLinkpathDest(imageName, sourcePath);
         // `name` must stay a bare filename: it is what feeds the {filename} path
         // variable, so any directory part of the link text (notably the `../`

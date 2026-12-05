@@ -1,6 +1,8 @@
 import {requestUrl} from "obsidian";
+import {randomBytes} from "crypto";
 import ApiError from "../apiError";
 import ImageUploader from "../imageUploader";
+import {UploaderUtils} from "../uploaderUtils";
 
 const GYAZO_UPLOAD_URL = "https://upload.gyazo.com/api/upload";
 
@@ -19,11 +21,14 @@ export default class GyazoUploader implements ImageUploader {
     private readonly setting: GyazoSetting;
 
     constructor(setting: GyazoSetting) {
-        this.setting = setting;
+        this.setting = {
+            ...setting,
+            accessToken: UploaderUtils.trimCredential(setting.accessToken),
+        };
     }
 
     async upload(image: File, fullPath: string): Promise<string> {
-        const boundary = "----ObsidianGyazo" + Date.now().toString(36);
+        const boundary = "----ObsidianGyazo" + randomBytes(12).toString("hex");
         const body = await this.buildMultipartBody(boundary, image, fullPath);
         const response = await requestUrl({
             url: GYAZO_UPLOAD_URL,
@@ -33,6 +38,7 @@ export default class GyazoUploader implements ImageUploader {
                 "Content-Type": `multipart/form-data; boundary=${boundary}`,
             },
             body,
+            throw: false,
         });
 
         if (response.status !== 200) {
@@ -52,8 +58,8 @@ export default class GyazoUploader implements ImageUploader {
     private async buildMultipartBody(boundary: string, image: File, fullPath: string): Promise<ArrayBuffer> {
         const encoder = new TextEncoder();
         const parts: Uint8Array[] = [];
-        const mimeType = image.type || "application/octet-stream";
-        const filename = this.getFilename(image, fullPath);
+        const mimeType = UploaderUtils.resolveContentType(image);
+        const filename = UploaderUtils.sanitizeHeaderFilename(this.getFilename(image, fullPath));
 
         parts.push(encoder.encode(
             `--${boundary}\r\n` +

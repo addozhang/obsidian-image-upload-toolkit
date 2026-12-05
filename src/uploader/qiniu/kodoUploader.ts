@@ -1,5 +1,5 @@
 import {requestUrl} from "obsidian";
-import {createHmac} from "crypto";
+import {createHmac, randomBytes} from "crypto";
 import ImageUploader from "../imageUploader";
 import {UploaderUtils} from "../uploaderUtils";
 
@@ -13,7 +13,13 @@ export default class KodoUploader implements ImageUploader {
     private setting: KodoSetting;
 
     constructor(setting: KodoSetting) {
-        this.setting = setting;
+        this.setting = {
+            ...setting,
+            accessKey: UploaderUtils.trimCredential(setting.accessKey),
+            secretKey: UploaderUtils.trimCredential(setting.secretKey),
+            bucket: UploaderUtils.trimCredential(setting.bucket),
+            customDomainName: UploaderUtils.trimCredential(setting.customDomainName),
+        };
     }
 
     async upload(image: File, path: string): Promise<string> {
@@ -22,10 +28,10 @@ export default class KodoUploader implements ImageUploader {
             throw new Error("Custom domain name is required for Qiniu Kodo.");
         }
         this.updateToken();
-        const key = UploaderUtils.generateName(this.setting.path, image.name.replaceAll(" ", "_"));
+        const key = UploaderUtils.generateName(this.setting.path, image.name.replaceAll(" ", "_")).replace(/^\/+/, "");
         const buffer = Buffer.from(await image.arrayBuffer());
 
-        const boundary = `----ObsidianFormBoundary${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+        const boundary = `----ObsidianFormBoundary${randomBytes(12).toString("hex")}`;
         const body = this.buildMultipartBody(boundary, this.uploadToken, key, image.name, buffer);
 
         const response = await requestUrl({
@@ -43,11 +49,11 @@ export default class KodoUploader implements ImageUploader {
         }
 
         const data = response.json as {key?: string};
-        const returnedKey = data?.key ?? key;
-        // users often enter the domain without a scheme; the markdown output
-        // needs a usable absolute URL
-        const domain = this.setting.customDomainName.replace(/^https?:\/\//, "");
-        return UploaderUtils.customizeDomainName(`https://${domain}/${returnedKey}`, "");
+        const returnedKey = (data?.key ?? key).replace(/^\/+/, "");
+        // users often enter the domain without a scheme or with a trailing slash;
+        // normalize the domain and percent-encode each key segment.
+        const domain = this.setting.customDomainName.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+        return `https://${domain}/${UploaderUtils.encodePathKey(returnedKey)}`;
     }
 
     updateToken(): void {

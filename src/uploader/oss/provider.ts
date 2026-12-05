@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import {AliYunRegionList} from "./common";
 import OssUploader from "./ossUploader";
 
@@ -29,11 +30,13 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
     new Setting(parentEl)
         .setName("Access key secret")
         .setDesc("The access key secret of Aliyun RAM.")
-        .addText(text =>
+        .addText(text => {
             text
                 .setPlaceholder("Enter access key secret")
                 .setValue(plugin.settings.ossSetting.accessKeySecret)
-                .onChange(value => plugin.settings.ossSetting.accessKeySecret = value))
+                .onChange(value => plugin.settings.ossSetting.accessKeySecret = value);
+            text.inputEl.type = "password";
+        })
     new Setting(parentEl)
         .setName("Bucket name")
         .setDesc("The name of the bucket to store images.")
@@ -67,11 +70,10 @@ export const OSS_PROVIDER: ProviderDescriptor = {
     store: ImageStore.ALIYUN_OSS,
     build: settings => new OssUploader(settings.ossSetting),
     isHosted: (url, settings) => {
-        const hostname = new URL(url).hostname;
         if (settings.ossSetting?.customDomainName) {
-            return hostname.includes(settings.ossSetting.customDomainName);
+            return UploaderUtils.matchesHost(url, settings.ossSetting.customDomainName);
         }
-        return hostname.includes("aliyuncs.com");
+        return UploaderUtils.matchesHost(url, "aliyuncs.com", true);
     },
     drawSettings,
 };

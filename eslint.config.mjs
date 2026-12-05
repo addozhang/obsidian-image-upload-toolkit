@@ -83,6 +83,7 @@ export default tseslint.config(
 	globalIgnores([
 		"node_modules",
 		"dist",
+		"coverage",
 		"main.js",
 		"eslint.config.mjs",
 		"vitest.config.ts",

@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import {TencentCloudRegionList} from "./common";
 import CosUploader from "./cosUploader";
 
@@ -28,11 +29,13 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
     new Setting(parentEl)
         .setName("Secret key")
         .setDesc("The secret key of Tencent Cloud.")
-        .addText(text =>
+        .addText(text => {
             text
                 .setPlaceholder("Enter secret key")
                 .setValue(plugin.settings.cosSetting.secretKey)
-                .onChange(value => plugin.settings.cosSetting.secretKey = value))
+                .onChange(value => plugin.settings.cosSetting.secretKey = value);
+            text.inputEl.type = "password";
+        })
     new Setting(parentEl)
         .setName("Bucket name")
         .setDesc("The name of the bucket to store images.")
@@ -66,11 +69,10 @@ export const COS_PROVIDER: ProviderDescriptor = {
     store: ImageStore.TENCENTCLOUD_COS,
     build: settings => new CosUploader(settings.cosSetting),
     isHosted: (url, settings) => {
-        const hostname = new URL(url).hostname;
         if (settings.cosSetting?.customDomainName) {
-            return hostname.includes(settings.cosSetting.customDomainName);
+            return UploaderUtils.matchesHost(url, settings.cosSetting.customDomainName);
         }
-        return hostname.includes("myqcloud.com");
+        return UploaderUtils.matchesHost(url, "myqcloud.com", true);
     },
     drawSettings,
 };

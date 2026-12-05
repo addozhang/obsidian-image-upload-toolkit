@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import R2Uploader from "./r2Uploader";
 
 function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
@@ -17,10 +18,13 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
     new Setting(parentEl)
         .setName('Cloudflare R2 secret access key')
         .setDesc('Your Cloudflare R2 secret access key.')
-        .addText(text => text
-            .setPlaceholder('Enter your secret access key')
-            .setValue(plugin.settings.r2Setting?.secretAccessKey || '')
-            .onChange(value => plugin.settings.r2Setting.secretAccessKey = value));
+        .addText(text => {
+            text
+                .setPlaceholder('Enter your secret access key')
+                .setValue(plugin.settings.r2Setting?.secretAccessKey || '')
+                .onChange(value => plugin.settings.r2Setting.secretAccessKey = value);
+            text.inputEl.type = "password";
+        });
 
     new Setting(parentEl)
         .setName('Cloudflare R2 endpoint')
@@ -62,11 +66,13 @@ export const CLOUDFLARE_R2_PROVIDER: ProviderDescriptor = {
     store: ImageStore.CLOUDFLARE_R2,
     build: settings => new R2Uploader(settings.r2Setting),
     isHosted: (url, settings) => {
-        const hostname = new URL(url).hostname;
         if (settings.r2Setting?.customDomainName) {
-            return hostname.includes(settings.r2Setting.customDomainName);
+            return UploaderUtils.matchesHost(url, settings.r2Setting.customDomainName);
         }
-        return hostname.includes("r2.dev") || hostname.includes("r2.cloudflarestorage.com");
+        return (
+            UploaderUtils.matchesHost(url, "r2.dev", true) ||
+            UploaderUtils.matchesHost(url, "r2.cloudflarestorage.com", true)
+        );
     },
     drawSettings,
 };

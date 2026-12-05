@@ -53,4 +53,18 @@ describe("ImgurAnonymousUploader", () => {
         const uploader = new ImgurAnonymousUploader("client-id");
         await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow("Bad gateway");
     });
+
+    it("trims whitespace from clientId", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {data: {link: "https://i.imgur.com/abc.png"}},
+            text: "",
+            headers: {},
+        } as any);
+
+        const uploader = new ImgurAnonymousUploader("  client-id\n");
+        await uploader.upload(new File(["x"], "a.png"), "a.png");
+
+        expect(requestSpy.mock.calls[0][0].headers.Authorization).toBe("Client-ID client-id");
+    });
 });

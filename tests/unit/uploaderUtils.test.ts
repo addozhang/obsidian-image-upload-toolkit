@@ -63,6 +63,15 @@ describe("UploaderUtils.generateName", () => {
 
     expect(result).toBe("keep.png");
   });
+
+  it("replaces repeated template variables", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-17T08:00:00.000Z"));
+
+    const result = UploaderUtils.generateName("{year}/{year}-{mon}/{filename}", "pic.png");
+
+    expect(result).toBe("2024/2024-01/pic.png");
+  });
 });
 
 describe("UploaderUtils.customizeDomainName", () => {
@@ -120,13 +129,18 @@ describe("UploaderUtils.customizeDomainName", () => {
     expect(result).toBe("https://cdn.example.com/2026-07-04/Pasted%20image%2020260704164521.png");
   });
 
-  it("keeps trailing slash behavior of custom domain", () => {
-    const result = UploaderUtils.customizeDomainName(
-      "https://old.example.com/path/file.png",
-      "cdn.example.com/",
-    );
+  it("strips trailing slash and http prefix from custom domain", () => {
+    expect(
+      UploaderUtils.customizeDomainName("https://old.example.com/path/file.png", "cdn.example.com/"),
+    ).toBe("https://cdn.example.com/path/file.png");
 
-    expect(result).toBe("https://cdn.example.com//path/file.png");
+    expect(
+      UploaderUtils.customizeDomainName("path/file.png", "http://cdn.example.com/"),
+    ).toBe("https://cdn.example.com/path/file.png");
+
+    expect(
+      UploaderUtils.customizeDomainName("https://old.example.com/path/file.png", "  https://cdn.example.com/  "),
+    ).toBe("https://cdn.example.com/path/file.png");
   });
 });
 

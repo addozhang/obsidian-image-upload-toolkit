@@ -89,4 +89,19 @@ describe("UploadProgressModal", () => {
         const bar = modal.modalEl.querySelector(".progress-bar");
         expect(bar?.classList.contains("has-failures")).toBe(true);
     });
+
+    it("tracks same-named images in different folders independently", () => {
+        modal.initialize([
+            {name: "fig1.png", path: "ch1/fig1.png"} as any,
+            {name: "fig1.png", path: "ch2/fig1.png"} as any,
+        ]);
+        modal.updateProgress("ch1/fig1.png", true);
+        modal.updateProgress("ch2/fig1.png", false);
+
+        const items = modal.modalEl.querySelectorAll(".image-item");
+        expect(items).toHaveLength(2);
+        const icons = Array.from(modal.modalEl.querySelectorAll(".image-status-icon")).map(el => el.className);
+        expect(icons.some(c => c.includes("success"))).toBe(true);
+        expect(icons.some(c => c.includes("failed"))).toBe(true);
+    });
 });

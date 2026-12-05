@@ -1,12 +1,19 @@
 import ImageUploader from "../imageUploader";
 import { requestUrl } from "obsidian";
+import { randomBytes } from "crypto";
 import ApiError from "../apiError";
+import { UploaderUtils } from "../uploaderUtils";
 
 export default class ImagekitUploader implements ImageUploader {
     private readonly setting!: ImagekitSetting;
 
     constructor(setting: ImagekitSetting) {
-        this.setting = setting;
+        this.setting = {
+            ...setting,
+            privateKey: UploaderUtils.trimCredential(setting.privateKey),
+            publicKey: UploaderUtils.trimCredential(setting.publicKey),
+            imagekitID: UploaderUtils.trimCredential(setting.imagekitID),
+        };
     }
 
     async upload(image: File, fullPath: string): Promise<string> {
@@ -15,19 +22,19 @@ export default class ImagekitUploader implements ImageUploader {
         // causing AsyncResource wild pointer access → SIGSEGV crash on upload.
         const arrayBuffer = await image.arrayBuffer();
         const base64 = Buffer.from(arrayBuffer).toString("base64");
-        const mimeType = image.type || "application/octet-stream";
+        const mimeType = UploaderUtils.resolveContentType(image);
         const fileData = `data:${mimeType};base64,${base64}`;
         const authHeader =
             "Basic " + Buffer.from(this.setting.privateKey + ":").toString("base64");
 
-        const boundary = "----ObsidianImageKit" + Date.now().toString(36);
+        const boundary = "----ObsidianImageKit" + randomBytes(12).toString("hex");
         const fields: Record<string, string> = {
             file: fileData,
-            fileName: image.name,
+            fileName: UploaderUtils.sanitizeHeaderFilename(image.name),
         };
 
         if (this.setting.folder?.trim()) {
-            fields.folder = this.setting.folder.trim();
+            fields.folder = this.setting.folder.trim().replace(/[\r\n]/g, "");
         }
 
         let body = "";
@@ -46,6 +53,7 @@ export default class ImagekitUploader implements ImageUploader {
                 "Content-Type": `multipart/form-data; boundary=${boundary}`,
             },
             body: body,
+            throw: false,
         });
 
         const json = response.json as ImagekitUploadResponse | undefined;

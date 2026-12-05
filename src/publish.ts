@@ -164,8 +164,8 @@ export function mergeSettings<D extends Record<string, unknown>>(defaults: D, lo
 
 export default class ObsidianPublish extends Plugin {
     settings: PublishSettings;
-    imageTagProcessor: ImageTagProcessor;
-    imageUploader: ImageUploader;
+    imageTagProcessor: ImageTagProcessor | null = null;
+    imageUploader: ImageUploader | null = null;
     statusBarItem: HTMLElement;
 
     async onload() {
@@ -202,7 +202,7 @@ export default class ObsidianPublish extends Plugin {
     }
 
     private publish(): void {
-        if (!this.imageUploader) {
+        if (!this.imageUploader || !this.imageTagProcessor) {
             new Notice("Image uploader setup failed, please check setting.")
         } else {
             this.imageTagProcessor.process(ACTION_PUBLISH).catch((err: unknown) => {
@@ -213,14 +213,17 @@ export default class ObsidianPublish extends Plugin {
     }
 
     setupImageUploader(): void {
+        this.imageUploader = null;
+        this.imageTagProcessor = null;
         try {
             this.imageUploader = buildUploader(this.settings);
             // Create ImageTagProcessor with the user's preference for modal vs status bar
             this.imageTagProcessor = new ImageTagProcessor(
-                this.app, 
-                this.settings, 
-                this.imageUploader, 
+                this.app,
+                this.settings,
+                this.imageUploader,
                 this.settings.showProgressModal, // Use modal based on setting
+                this.statusBarItem,
             );
         } catch (e) {
             console.error(`Failed to setup image uploader: ${e}`)

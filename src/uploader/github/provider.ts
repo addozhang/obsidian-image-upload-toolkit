@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import GitHubUploader from "./gitHubUploader";
 
 function githubTokenDescription() {
@@ -36,12 +37,13 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
     new Setting(parentEl)
         .setName("Personal access token")
         .setDesc(githubTokenDescription())
-        .addText(text =>
+        .addText(text => {
             text
                 .setPlaceholder("Enter your GitHub personal access token")
                 .setValue(plugin.settings.githubSetting.token)
-                .onChange(value => plugin.settings.githubSetting.token = value)
-        );
+                .onChange(value => plugin.settings.githubSetting.token = value);
+            text.inputEl.type = "password";
+        });
 
     new Setting(parentEl)
         .setName("Target Path")
@@ -58,15 +60,20 @@ export const GITHUB_PROVIDER: ProviderDescriptor = {
     store: ImageStore.GITHUB,
     build: settings => new GitHubUploader(settings.githubSetting),
     isHosted: (url, settings) => {
-        const hostname = new URL(url).hostname;
-        const isGitHubHost = hostname.includes("github.com") || hostname.includes("githubusercontent.com");
-        if (settings.githubSetting?.repositoryName) {
-            // GitHubUploader returns raw.githubusercontent.com/{owner}/{repo}/...
-            // which does not contain "github.com", so the host check must
-            // accept githubusercontent hosts too
-            return isGitHubHost && url.includes(settings.githubSetting.repositoryName);
+        const isGitHubHost =
+            UploaderUtils.matchesHost(url, "github.com", true) ||
+            UploaderUtils.matchesHost(url, "githubusercontent.com", true);
+        if (!isGitHubHost) {
+            return false;
         }
-        return isGitHubHost;
+        const repoName = UploaderUtils.trimCredential(settings.githubSetting?.repositoryName).replace(/^\/+|\/+$/g, "");
+        if (repoName) {
+            // Check URL pathname rather than full URL so query strings cannot spoof the repo.
+            const pathname = new URL(url).pathname.toLowerCase();
+            const prefix = `/${repoName.toLowerCase()}/`;
+            return pathname.startsWith(prefix);
+        }
+        return true;
     },
     drawSettings,
 };

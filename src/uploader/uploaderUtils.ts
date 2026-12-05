@@ -1,3 +1,15 @@
+const EXTENSION_MIME_MAP: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    gif: "image/gif",
+    svg: "image/svg+xml",
+    webp: "image/webp",
+    bmp: "image/bmp",
+    ico: "image/x-icon",
+    avif: "image/avif",
+};
+
 export class UploaderUtils {
     static generateName(pathTmpl: string | undefined, imageName: string): string {
         const date = new Date();
@@ -18,11 +30,11 @@ export class UploaderUtils {
             : `${pathTmpl.replace(/\/+$/, '')}/{filename}`;
 
         return template
-                .replace('{year}', year)
-                .replace('{mon}', month)
-                .replace('{day}', day)
-                .replace('{random}', random)
-                .replace('{filename}', imageName)
+                .replaceAll('{year}', year)
+                .replaceAll('{mon}', month)
+                .replaceAll('{day}', day)
+                .replaceAll('{random}', random)
+                .replaceAll('{filename}', imageName)
             ;
     }
 
@@ -39,18 +51,95 @@ export class UploaderUtils {
     }
 
     static customizeDomainName(url: string, customDomainName: string): string {
-        const regex = /https?:\/\/([^/]+)/;
-        customDomainName = customDomainName.replaceAll('https://', '')
-        if (customDomainName && customDomainName.trim() !== "") {
-            if (url.match(regex) != null) {
+        const regex = /https?:\/\/([^/]+)/i;
+        const normalizedDomain = (customDomainName ?? "")
+            .trim()
+            .replace(/^https?:\/\//i, "")
+            .replace(/\/+$/, "");
+        if (normalizedDomain !== "") {
+            if (regex.test(url)) {
                 return url.replace(regex, (match, domain: string) => {
-                    return match.replace(domain, customDomainName);
-                })
+                    return match.replace(domain, normalizedDomain);
+                });
             } else {
-                return `https://${customDomainName}/${this.encodePath(url)}`;
+                const trimmedPath = url.replace(/^\/+/, "");
+                return `https://${normalizedDomain}/${this.encodePath(trimmedPath)}`;
             }
         }
         return url;
+    }
+
+    /**
+     * Percent-encode an object key for inclusion in a URL while preserving
+     * slash separators. Each segment is encoded directly with encodeURIComponent
+     * so characters like `#`, `?`, `%`, and spaces do not break the URL.
+     */
+    static encodePathKey(key: string): string {
+        return key.split("/").map(encodeURIComponent).join("/");
+    }
+
+    /**
+     * Resolve a valid MIME Content-Type for an image File, preferring its
+     * explicit type and falling back to a safe extension lookup.
+     */
+    static resolveContentType(image: File): string {
+        if (image.type) {
+            return image.type;
+        }
+        const dotIndex = image.name.lastIndexOf(".");
+        if (dotIndex !== -1) {
+            const ext = image.name.slice(dotIndex + 1).toLowerCase();
+            if (EXTENSION_MIME_MAP[ext]) {
+                return EXTENSION_MIME_MAP[ext];
+            }
+        }
+        return "application/octet-stream";
+    }
+
+    /**
+     * Sanitize a filename for safe use inside a multipart Content-Disposition
+     * header by stripping quotes, backslashes, and CR/LF characters.
+     */
+    static sanitizeHeaderFilename(filename: string): string {
+        return filename.replace(/["\\\r\n]/g, "_");
+    }
+
+    /**
+     * Extract a normalized lowercase hostname from a bare domain or full URL.
+     * Returns empty string if the input cannot be parsed as a host.
+     */
+    static extractHostname(domainOrUrl: string | undefined | null): string {
+        const trimmed = (domainOrUrl ?? "").trim();
+        if (!trimmed) {
+            return "";
+        }
+        try {
+            const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+            return new URL(withScheme).hostname.toLowerCase();
+        } catch {
+            return "";
+        }
+    }
+
+    /**
+     * Check whether `url` belongs to `expectedDomainOrUrl` using strict
+     * hostname equality (or subdomain suffix when `allowSubdomains` is true),
+     * avoiding substring spoofing like `evil-imgur.com` or `imgur.com.evil.com`.
+     */
+    static matchesHost(url: string, expectedDomainOrUrl: string | undefined | null, allowSubdomains = false): boolean {
+        const expectedHost = this.extractHostname(expectedDomainOrUrl);
+        if (!expectedHost) {
+            return false;
+        }
+        try {
+            const actualHost = new URL(url).hostname.toLowerCase();
+            if (actualHost === expectedHost) {
+                return true;
+            }
+            return allowSubdomains && actualHost.endsWith(`.${expectedHost}`);
+        } catch {
+            return false;
+        }
     }
 
     private static encodePath(path: string): string {

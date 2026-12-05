@@ -79,4 +79,19 @@ describe("ImagekitUploader", () => {
         const uploader = new ImagekitUploader(baseSetting());
         await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow(/missing 'url'/);
     });
+
+    it("passes throw: false and trims privateKey", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {url: "https://ik.imagekit.io/id/a.png"},
+            text: "",
+        } as any);
+
+        const uploader = new ImagekitUploader(baseSetting({privateKey: "  sk\n"}));
+        await uploader.upload(new File(["x"], "a.png"), "a.png");
+
+        const call = requestSpy.mock.calls[0][0];
+        expect(call.throw).toBe(false);
+        expect(call.headers.Authorization).toBe(`Basic ${Buffer.from("sk:").toString("base64")}`);
+    });
 });

@@ -129,4 +129,50 @@ describe("isAlreadyHosted", () => {
 
     expect(isAlreadyHosted("not a valid url", settings)).toBe(false);
   });
+
+  it("rejects spoofed lookalike domains for all providers", () => {
+    expect(isAlreadyHosted("https://evil-imgur.com/a.png", makeSettings({ imageStore: "imgur" }))).toBe(false);
+    expect(isAlreadyHosted("https://imgur.com.attacker.com/a.png", makeSettings({ imageStore: "imgur" }))).toBe(false);
+    expect(isAlreadyHosted("https://evil-gyazo.com/a.png", makeSettings({ imageStore: "gyazo" }))).toBe(false);
+    expect(isAlreadyHosted("https://aliyuncs.com.evil.com/a.png", makeSettings({ imageStore: "oss" }))).toBe(false);
+    expect(isAlreadyHosted("https://myqcloud.com.evil.com/a.png", makeSettings({ imageStore: "cos" }))).toBe(false);
+    expect(isAlreadyHosted("https://qiniudn.com.evil.com/a.png", makeSettings({ imageStore: "qiniu" }))).toBe(false);
+    expect(isAlreadyHosted("https://evil-imagekit.io/a.png", makeSettings({ imageStore: "imagekit" }))).toBe(false);
+    expect(isAlreadyHosted("https://r2.dev.evil.com/a.png", makeSettings({ imageStore: "r2" }))).toBe(false);
+    expect(isAlreadyHosted("https://backblazeb2.com.evil.com/a.png", makeSettings({ imageStore: "b2" }))).toBe(false);
+    expect(isAlreadyHosted("https://evil-github.com/user/my-images/a.png", makeSettings({
+      imageStore: "github",
+      githubSetting: { repositoryName: "user/my-images" },
+    }))).toBe(false);
+    // Query string spoofing must not fool GitHub repo matching
+    expect(isAlreadyHosted("https://raw.githubusercontent.com/attacker/repo/main/a.png?ref=user/my-images", makeSettings({
+      imageStore: "github",
+      githubSetting: { repositoryName: "user/my-images" },
+    }))).toBe(false);
+  });
+
+  it("matches customDomainName even when configured with scheme or trailing slash, and rejects lookalikes", () => {
+    const ossCustom = makeSettings({ imageStore: "oss", ossSetting: { customDomainName: "https://cdn.oss.local/" } });
+    expect(isAlreadyHosted("https://cdn.oss.local/a.png", ossCustom)).toBe(true);
+    expect(isAlreadyHosted("https://evil-cdn.oss.local/a.png", ossCustom)).toBe(false);
+
+    const s3Custom = makeSettings({ imageStore: "s3", awsS3Setting: { customDomainName: "https://cdn.s3.local/" } });
+    expect(isAlreadyHosted("https://cdn.s3.local/a.png", s3Custom)).toBe(true);
+
+    const r2Custom = makeSettings({ imageStore: "r2", r2Setting: { customDomainName: "https://pub-123.r2.dev/" } });
+    expect(isAlreadyHosted("https://pub-123.r2.dev/a.png", r2Custom)).toBe(true);
+    expect(isAlreadyHosted("https://evil-pub-123.r2.dev/a.png", r2Custom)).toBe(false);
+
+    const b2Custom = makeSettings({ imageStore: "b2", b2Setting: { accessKeyId: "", secretAccessKey: "", region: "", bucketName: "", path: "", customDomainName: "https://cdn.b2.local/" } });
+    expect(isAlreadyHosted("https://cdn.b2.local/a.png", b2Custom)).toBe(true);
+    expect(isAlreadyHosted("https://evil-cdn.b2.local/a.png", b2Custom)).toBe(false);
+
+    const cosCustom = makeSettings({ imageStore: "cos", cosSetting: { customDomainName: "https://cdn.cos.local/" } });
+    expect(isAlreadyHosted("https://cdn.cos.local/a.png", cosCustom)).toBe(true);
+    expect(isAlreadyHosted("https://evil-cdn.cos.local/a.png", cosCustom)).toBe(false);
+
+    const kodoCustom = makeSettings({ imageStore: "qiniu", kodoSetting: { customDomainName: "https://cdn.qiniu.local/" } });
+    expect(isAlreadyHosted("https://cdn.qiniu.local/a.png", kodoCustom)).toBe(true);
+    expect(isAlreadyHosted("https://evil-cdn.qiniu.local/a.png", kodoCustom)).toBe(false);
+  });
 });

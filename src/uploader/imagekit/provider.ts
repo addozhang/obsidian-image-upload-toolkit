@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import ImagekitUploader from "./imagekitUploader";
 
 function imagekitSettingDescription() {
@@ -44,16 +45,18 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
 
     new Setting(parentEl)
         .setName("Private key")
-        .addText(text =>
+        .addText(text => {
             text
                 .setPlaceholder("Enter your private key")
                 .setValue(plugin.settings.imagekitSetting.privateKey)
-                .onChange(value => plugin.settings.imagekitSetting.privateKey = value))
+                .onChange(value => plugin.settings.imagekitSetting.privateKey = value);
+            text.inputEl.type = "password";
+        })
 }
 
 export const IMAGEKIT_PROVIDER: ProviderDescriptor = {
     store: ImageStore.ImageKit,
     build: settings => new ImagekitUploader(settings.imagekitSetting),
-    isHosted: url => new URL(url).hostname.includes("imagekit.io"),
+    isHosted: url => UploaderUtils.matchesHost(url, "imagekit.io", true),
     drawSettings,
 };

@@ -79,4 +79,24 @@ describe("KodoUploader", () => {
         const uploader = new KodoUploader(baseSetting());
         await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow(/401/);
     });
+
+    it("percent-encodes special chars, strips trailing slash from domain, and trims credentials", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {key: "2026/图片#1.png"},
+            text: "",
+        } as any);
+
+        const uploader = new KodoUploader(baseSetting({
+            accessKey: " ak\n",
+            secretKey: " sk ",
+            bucket: " blog ",
+            customDomainName: "https://cdn.example.com/ ",
+        }));
+        const url = await uploader.upload(new File(["x"], "图片#1.png"), "图片#1.png");
+
+        expect(url).toBe("https://cdn.example.com/2026/%E5%9B%BE%E7%89%87%231.png");
+        const body = getBodyText(requestSpy.mock.calls[0][0].body);
+        expect(body).toContain("ak:");
+    });
 });

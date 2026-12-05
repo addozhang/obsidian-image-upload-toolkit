@@ -3,12 +3,13 @@ import {IMGUR_API_BASE} from "./constants";
 import {ImgurErrorData, ImgurPostData} from "./imgurResponseTypes";
 import {requestUrl, RequestUrlResponse} from "obsidian";
 import ApiError from "../apiError";
+import {UploaderUtils} from "../uploaderUtils";
 
 export default class ImgurAnonymousUploader implements ImageUploader {
     private readonly clientId!: string;
 
     constructor(clientId: string) {
-        this.clientId = clientId;
+        this.clientId = UploaderUtils.trimCredential(clientId);
     }
 
     async upload(image: File, path: string): Promise<string> {
@@ -16,12 +17,7 @@ export default class ImgurAnonymousUploader implements ImageUploader {
         // body is application/x-www-form-urlencoded with the `image` field.
         // requestUrl() does not support multipart/form-data, so use base64.
         const buf = await image.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i++) {
-            binary += String.fromCharCode(bytes[i]);
-        }
-        const b64 = btoa(binary);
+        const b64 = Buffer.from(buf).toString("base64");
         const body = `image=${encodeURIComponent(b64)}&type=base64`;
 
         const resp = await requestUrl({

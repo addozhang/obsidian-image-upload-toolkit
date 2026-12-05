@@ -3,16 +3,6 @@ import {createHash, createHmac} from "crypto";
 import ImageUploader from "../imageUploader";
 import {UploaderUtils} from "../uploaderUtils";
 
-const EXTENSION_MIME_MAP: Record<string, string> = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    gif: "image/gif",
-    svg: "image/svg+xml",
-    webp: "image/webp",
-    bmp: "image/bmp",
-};
-
 export default class OssUploader implements ImageUploader {
     private readonly pathTmpl: string;
     private readonly customDomainName: string;
@@ -22,10 +12,10 @@ export default class OssUploader implements ImageUploader {
     private readonly accessKeySecret: string;
 
     constructor(setting: OssSetting) {
-        this.region = setting.region;
-        this.bucket = setting.bucket;
-        this.accessKeyId = setting.accessKeyId;
-        this.accessKeySecret = setting.accessKeySecret;
+        this.region = UploaderUtils.trimCredential(setting.region);
+        this.bucket = UploaderUtils.trimCredential(setting.bucket);
+        this.accessKeyId = UploaderUtils.trimCredential(setting.accessKeyId);
+        this.accessKeySecret = UploaderUtils.trimCredential(setting.accessKeySecret);
         this.pathTmpl = setting.path;
         this.customDomainName = setting.customDomainName;
     }
@@ -33,7 +23,7 @@ export default class OssUploader implements ImageUploader {
     async upload(image: File, fullPath: string): Promise<string> {
         const key = UploaderUtils.generateName(this.pathTmpl, image.name).replace(/^\/+/, "");
         const body = await image.arrayBuffer();
-        const contentType = this.resolveContentType(image);
+        const contentType = UploaderUtils.resolveContentType(image);
         const contentMd5 = createHash("md5").update(Buffer.from(body)).digest("base64");
         const date = new Date().toUTCString();
 
@@ -46,7 +36,7 @@ export default class OssUploader implements ImageUploader {
         ].join("\n");
         const signature = createHmac("sha1", this.accessKeySecret).update(stringToSign).digest("base64");
 
-        const url = `https://${this.bucket}.${this.region}.aliyuncs.com/${encodeURI(key)}`;
+        const url = `https://${this.bucket}.${this.region}.aliyuncs.com/${UploaderUtils.encodePathKey(key)}`;
         const response = await requestUrl({
             url,
             method: "PUT",
@@ -65,14 +55,6 @@ export default class OssUploader implements ImageUploader {
         }
 
         return UploaderUtils.customizeDomainName(url, this.customDomainName);
-    }
-
-    private resolveContentType(image: File): string {
-        if (image.type) {
-            return image.type;
-        }
-        const ext = image.name.split(".").pop()?.toLowerCase() ?? "";
-        return EXTENSION_MIME_MAP[ext] || "application/octet-stream";
     }
 }
 

@@ -193,4 +193,17 @@ describe("PROPERTIES_REGEX", () => {
 
     expect(PROPERTIES_REGEX.test(input)).toBe(false);
   });
+
+  it("matches YAML frontmatter with Windows CRLF line endings", () => {
+    const input = "---\r\ntitle: test\r\n---\r\ncontent";
+    const match = PROPERTIES_REGEX.exec(input);
+
+    expect(match?.[0]).toBe("---\r\ntitle: test\r\n---\r\n");
+  });
+
+  it("does not match non-frontmatter text starting with ---", () => {
+    const input = "---not-frontmatter\nsome line\n---\n";
+
+    expect(PROPERTIES_REGEX.test(input)).toBe(false);
+  });
 });

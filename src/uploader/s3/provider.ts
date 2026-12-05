@@ -2,6 +2,7 @@ import {Setting} from "obsidian";
 import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
+import {UploaderUtils} from "../uploaderUtils";
 import AwsS3Uploader from "./awsS3Uploader";
 
 function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
@@ -18,10 +19,13 @@ function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
     new Setting(parentEl)
         .setName('AWS S3 secret access key')
         .setDesc('Your AWS S3 secret access key.')
-        .addText(text => text
-            .setPlaceholder('Enter your secret access key')
-            .setValue(plugin.settings.awsS3Setting?.secretAccessKey || '')
-            .onChange(value => plugin.settings.awsS3Setting.secretAccessKey = value));
+        .addText(text => {
+            text
+                .setPlaceholder('Enter your secret access key')
+                .setValue(plugin.settings.awsS3Setting?.secretAccessKey || '')
+                .onChange(value => plugin.settings.awsS3Setting.secretAccessKey = value);
+            text.inputEl.type = "password";
+        });
 
     new Setting(parentEl)
         .setName('AWS S3 region')
@@ -62,14 +66,13 @@ export const AWS_S3_PROVIDER: ProviderDescriptor = {
     store: ImageStore.AWS_S3,
     build: settings => new AwsS3Uploader(settings.awsS3Setting),
     isHosted: (url, settings) => {
-        const hostname = new URL(url).hostname;
         if (settings.awsS3Setting?.customDomainName) {
-            return hostname === settings.awsS3Setting.customDomainName;
+            return UploaderUtils.matchesHost(url, settings.awsS3Setting.customDomainName);
         }
         // AwsS3Uploader only ever returns *.amazonaws.com hosts or the
         // configured custom domain — don't treat third-party ".s3." hosts
         // as ours
-        return hostname.endsWith(".amazonaws.com");
+        return UploaderUtils.matchesHost(url, "amazonaws.com", true);
     },
     drawSettings,
 };

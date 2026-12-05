@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as obsidian from "obsidian";
+import ApiError from "../../src/uploader/apiError";
 import {
   extractFilename,
   getExtensionFromContentType,
+  isPrivateOrLocalHostname,
   WebImageDownloader,
 } from "../../src/uploader/webImageDownloader";
 
@@ -73,5 +76,97 @@ describe("getExtensionFromContentType", () => {
 
   it("is case insensitive", () => {
     expect(getExtensionFromContentType("IMAGE/PNG")).toBe(".png");
+  });
+
+  it("strips charset and other parameters from content type", () => {
+    expect(getExtensionFromContentType("image/png; charset=utf-8")).toBe(".png");
+    expect(getExtensionFromContentType("image/svg+xml; charset=UTF-8")).toBe(".svg");
+    expect(getExtensionFromContentType("image/webp; quality=80")).toBe(".webp");
+  });
+});
+
+describe("WebImageDownloader.download", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("rejects loopback, private, and invalid URLs (SSRF protection)", async () => {
+    await expect(WebImageDownloader.download("http://127.0.0.1/secret.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://localhost:8080/secret.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://169.254.169.254/latest/meta-data/")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://192.168.1.1/cam.jpg")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://10.0.0.1/internal.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://172.16.0.5/internal.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://[::1]/local.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://[::ffff:127.0.0.1]/local.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://[fe80::1]/local.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("http://[fc00::1]/local.png")).rejects.toThrow(/private|local|blocked/i);
+    await expect(WebImageDownloader.download("file:///etc/passwd")).rejects.toThrow(/non-HTTP/i);
+    await expect(WebImageDownloader.download("not-a-url")).rejects.toThrow(/Invalid web image URL/i);
+  });
+
+  it("identifies public vs private hostnames accurately", () => {
+    expect(isPrivateOrLocalHostname("example.com")).toBe(false);
+    expect(isPrivateOrLocalHostname("8.8.8.8")).toBe(false);
+    expect(isPrivateOrLocalHostname("172.32.0.1")).toBe(false);
+    expect(isPrivateOrLocalHostname("sub.localhost")).toBe(true);
+    expect(isPrivateOrLocalHostname("printer.local")).toBe(true);
+    expect(isPrivateOrLocalHostname("100.64.0.1")).toBe(true);
+    expect(isPrivateOrLocalHostname("")).toBe(true);
+  });
+
+  it("downloads a valid remote image and normalizes content type", async () => {
+    const buf = new Uint8Array([137, 80, 78, 71]).buffer;
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "Content-Type": "image/png; charset=utf-8" },
+      arrayBuffer: buf,
+    } as any);
+
+    const result = await WebImageDownloader.download("https://cdn.example.com/pic");
+    expect(result.buffer).toBe(buf);
+    expect(result.contentType).toBe("image/png");
+    expect(result.filename).toMatch(/^web-image-.*\.png$/);
+  });
+
+  it("throws ApiError for non-200 HTTP status", async () => {
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 404,
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    } as any);
+
+    await expect(WebImageDownloader.download("https://cdn.example.com/missing.png"))
+      .rejects.toThrow(/HTTP 404/);
+  });
+
+  it("throws ApiError when response Content-Type is not an image", async () => {
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8" },
+      arrayBuffer: new ArrayBuffer(10),
+    } as any);
+
+    await expect(WebImageDownloader.download("https://cdn.example.com/page"))
+      .rejects.toThrow(/does not point to an image/);
+  });
+
+  it("throws ApiError when image exceeds the 50 MB size cap", async () => {
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "image/png" },
+      arrayBuffer: { byteLength: 51 * 1024 * 1024 },
+    } as any);
+
+    await expect(WebImageDownloader.download("https://cdn.example.com/huge.png"))
+      .rejects.toThrow(/exceeds maximum allowed size/);
+  });
+
+  it("wraps unexpected transport errors in ApiError", async () => {
+    vi.spyOn(obsidian, "requestUrl").mockRejectedValue(new Error("ECONNRESET"));
+
+    const err = await WebImageDownloader.download("https://cdn.example.com/flaky.png").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).message).toContain("ECONNRESET");
   });
 });
