@@ -51,6 +51,14 @@ export class UploaderUtils {
     }
 
     static customizeDomainName(url: string, customDomainName: string): string {
+        return this.replaceDomain(url, customDomainName, path => this.encodePath(path));
+    }
+
+    static customizeDomainKey(key: string, customDomainName: string): string {
+        return this.replaceDomain(key, customDomainName, path => this.encodePathKey(path));
+    }
+
+    private static replaceDomain(url: string, customDomainName: string, encodePath: (path: string) => string): string {
         const regex = /https?:\/\/([^/]+)/i;
         const useHttp = /^http:\/\//i.test((customDomainName ?? "").trim());
         const normalizedDomain = (customDomainName ?? "")
@@ -65,7 +73,7 @@ export class UploaderUtils {
                 });
             } else {
                 const trimmedPath = url.replace(/^\/+/, "");
-                return `${useHttp ? "http" : "https"}://${normalizedDomain}/${this.encodePath(trimmedPath)}`;
+                return `${useHttp ? "http" : "https"}://${normalizedDomain}/${encodePath(trimmedPath)}`;
             }
         }
         return url;

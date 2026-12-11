@@ -152,6 +152,15 @@ describe("UploaderUtils.customizeDomainName", () => {
       UploaderUtils.customizeDomainName("path/file.png", "http://cdn.example.com/"),
     ).toBe("http://cdn.example.com/path/file.png");
   });
+
+  it("treats percent sequences in object keys as literal characters", () => {
+    const result = UploaderUtils.customizeDomainKey(
+      "path/foo%20bar.png",
+      "cdn.example.com",
+    );
+
+    expect(result).toBe("https://cdn.example.com/path/foo%2520bar.png");
+  });
 });
 
 describe("UploaderUtils.trimCredential", () => {

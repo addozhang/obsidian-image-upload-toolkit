@@ -50,7 +50,7 @@ export default class KodoUploader implements ImageUploader {
 
         const data = response.json as {key?: string};
         const returnedKey = (data?.key ?? key).replace(/^\/+/, "");
-        return UploaderUtils.customizeDomainName(returnedKey, this.setting.customDomainName);
+        return UploaderUtils.customizeDomainKey(returnedKey, this.setting.customDomainName);
     }
 
     updateToken(): void {

@@ -112,4 +112,17 @@ describe("KodoUploader", () => {
 
         expect(url).toBe("http://cdn.example.com/2026/a.png");
     });
+
+    it("preserves literal percent sequences in the returned key", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {key: "2026/foo%20bar.png"},
+            text: "",
+        } as any);
+
+        const uploader = new KodoUploader(baseSetting());
+        const url = await uploader.upload(new File(["x"], "a.png", {type: "image/png"}), "a.png");
+
+        expect(url).toBe("https://cdn.example.com/2026/foo%2520bar.png");
+    });
 });
