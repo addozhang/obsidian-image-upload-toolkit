@@ -52,18 +52,20 @@ export class UploaderUtils {
 
     static customizeDomainName(url: string, customDomainName: string): string {
         const regex = /https?:\/\/([^/]+)/i;
+        const useHttp = /^http:\/\//i.test((customDomainName ?? "").trim());
         const normalizedDomain = (customDomainName ?? "")
             .trim()
             .replace(/^https?:\/\//i, "")
             .replace(/\/+$/, "");
         if (normalizedDomain !== "") {
             if (regex.test(url)) {
-                return url.replace(regex, (match, domain: string) => {
-                    return match.replace(domain, normalizedDomain);
+                return url.replace(regex, () => {
+                    const scheme = useHttp ? "http" : "https";
+                    return `${scheme}://${normalizedDomain}`;
                 });
             } else {
                 const trimmedPath = url.replace(/^\/+/, "");
-                return `https://${normalizedDomain}/${this.encodePath(trimmedPath)}`;
+                return `${useHttp ? "http" : "https"}://${normalizedDomain}/${this.encodePath(trimmedPath)}`;
             }
         }
         return url;

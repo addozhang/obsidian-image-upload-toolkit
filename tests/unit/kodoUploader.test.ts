@@ -99,4 +99,17 @@ describe("KodoUploader", () => {
         const body = getBodyText(requestSpy.mock.calls[0][0].body);
         expect(body).toContain("ak:");
     });
+
+    it("preserves an explicit http scheme from custom domain", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {key: "2026/a.png"},
+            text: "",
+        } as any);
+
+        const uploader = new KodoUploader(baseSetting({customDomainName: "http://cdn.example.com/"}));
+        const url = await uploader.upload(new File(["x"], "a.png", {type: "image/png"}), "a.png");
+
+        expect(url).toBe("http://cdn.example.com/2026/a.png");
+    });
 });

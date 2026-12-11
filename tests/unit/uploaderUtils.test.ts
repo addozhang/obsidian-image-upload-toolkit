@@ -129,18 +129,28 @@ describe("UploaderUtils.customizeDomainName", () => {
     expect(result).toBe("https://cdn.example.com/2026-07-04/Pasted%20image%2020260704164521.png");
   });
 
-  it("strips trailing slash and http prefix from custom domain", () => {
+  it("strips trailing slash while preserving an explicit http scheme", () => {
     expect(
       UploaderUtils.customizeDomainName("https://old.example.com/path/file.png", "cdn.example.com/"),
     ).toBe("https://cdn.example.com/path/file.png");
 
     expect(
       UploaderUtils.customizeDomainName("path/file.png", "http://cdn.example.com/"),
-    ).toBe("https://cdn.example.com/path/file.png");
+    ).toBe("http://cdn.example.com/path/file.png");
 
     expect(
       UploaderUtils.customizeDomainName("https://old.example.com/path/file.png", "  https://cdn.example.com/  "),
     ).toBe("https://cdn.example.com/path/file.png");
+  });
+
+  it("preserves an explicit http scheme from custom domain", () => {
+    expect(
+      UploaderUtils.customizeDomainName("https://old.example.com/path/file.png", "http://cdn.example.com/"),
+    ).toBe("http://cdn.example.com/path/file.png");
+
+    expect(
+      UploaderUtils.customizeDomainName("path/file.png", "http://cdn.example.com/"),
+    ).toBe("http://cdn.example.com/path/file.png");
   });
 });
 

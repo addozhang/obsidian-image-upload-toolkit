@@ -50,10 +50,7 @@ export default class KodoUploader implements ImageUploader {
 
         const data = response.json as {key?: string};
         const returnedKey = (data?.key ?? key).replace(/^\/+/, "");
-        // users often enter the domain without a scheme or with a trailing slash;
-        // normalize the domain and percent-encode each key segment.
-        const domain = this.setting.customDomainName.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-        return `https://${domain}/${UploaderUtils.encodePathKey(returnedKey)}`;
+        return UploaderUtils.customizeDomainName(returnedKey, this.setting.customDomainName);
     }
 
     updateToken(): void {
