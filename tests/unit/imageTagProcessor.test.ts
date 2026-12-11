@@ -23,7 +23,11 @@ const makeSettings = (overrides: any = {}) =>
  * @param markdown       editor content to process
  * @param resolvedLinks  link text -> vault-relative path, as metadataCache would resolve it
  */
-function setup(markdown: string, resolvedLinks: Record<string, string>) {
+function setup(
+  markdown: string,
+  resolvedLinks: Record<string, string>,
+  settingsOverrides: Partial<PublishSettings> = {},
+) {
   const app = new App() as any;
   app.workspace.getActiveFile = () => ({ path: "notes/2026/09/note.md", name: "note.md" });
   app.workspace.getActiveViewOfType = () => ({
@@ -39,12 +43,12 @@ function setup(markdown: string, resolvedLinks: Record<string, string>) {
   const uploader: ImageUploader = {
     upload: async (image: File) => {
       uploadedNames.push(image.name);
-      return `https://cdn.example.com/${image.name}`;
+      return `https://cdn.example.com/${encodeURIComponent(image.name)}`;
     },
   };
 
   return {
-    processor: new ImageTagProcessor(app, makeSettings(), uploader, false),
+    processor: new ImageTagProcessor(app, makeSettings(settingsOverrides), uploader, false),
     uploadedNames,
   };
 }
@@ -98,6 +102,39 @@ describe("ImageTagProcessor object keys", () => {
     await processor.process(ACTION_PUBLISH);
 
     expect(uploadedNames).toEqual(["pic.png"]);
+  });
+});
+
+describe("ImageTagProcessor web image URLs", () => {
+  let writeText: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+  });
+
+  it("parses escaped parentheses in markdown image destinations", async () => {
+    const source =
+      "![](https://cdn.prod.website-files.com/5fe5c475cb3c75040200bfe6/612e913cc36b1f0b82d9ef81_blog09-metadata-recursion%20\\(1\\).png)";
+    const download = vi.spyOn(WebImageDownloader, "download").mockResolvedValue({
+      buffer: new ArrayBuffer(0),
+      filename: "blog09-metadata-recursion (1).png",
+      contentType: "image/png",
+    });
+    const { processor, uploadedNames } = setup(source, {}, { uploadWebImages: true });
+
+    await processor.process(ACTION_PUBLISH);
+
+    expect(download).toHaveBeenCalledWith(
+      "https://cdn.prod.website-files.com/5fe5c475cb3c75040200bfe6/612e913cc36b1f0b82d9ef81_blog09-metadata-recursion%20(1).png",
+    );
+    expect(uploadedNames).toEqual(["blog09-metadata-recursion (1).png"]);
+    expect(writeText).toHaveBeenCalledWith(
+      "![612e913cc36b1f0b82d9ef81 blog09 metadata recursion (1)](https://cdn.example.com/blog09-metadata-recursion%20(1).png)",
+    );
   });
 });
 

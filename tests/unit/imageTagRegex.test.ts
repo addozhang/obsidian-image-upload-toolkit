@@ -51,6 +51,15 @@ describe("MD_REGEX", () => {
     expect(match?.[1]).toBe("image");
     expect(match?.[2]).toBe("https://mmbiz.qpic.cn/mmbiz_svg/Q3auHgzwzM4xmCJEFEWXFbXXHia3ibH7U4RLVfQzuRjs2icgedowztV9fIB3Vsrrzt53YVkIGn2Q5dehvaWrUib8GaeHWAqYdzOJvBrxraoKfAicZBVw2wK8Htg/640?wx_fmt=svg&from=appmsg&tp=webp&wxfrom=5&wx_lazy=1#imgIndex=1");
   });
+
+  it("captures escaped parentheses as part of the destination", () => {
+    const regex = fresh(MD_REGEX);
+    const destination =
+      "https://cdn.prod.website-files.com/5fe5c475cb3c75040200bfe6/612e913cc36b1f0b82d9ef81_blog09-metadata-recursion%20\\(1\\).png";
+    const match = regex.exec(`![](${destination})`);
+
+    expect(match?.[2]).toBe(destination);
+  });
 });
 
 describe("WIKI_REGEX", () => {

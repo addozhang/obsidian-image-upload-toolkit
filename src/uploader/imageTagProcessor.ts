@@ -9,11 +9,15 @@ import ImageStore from "../imageStore";
 import {errorMessage} from "./errorUtils";
 import {getProvider} from "../providers/registry";
 
-export const MD_REGEX = /!\[([^\]]*)\]\(([^)]*)\)/g;
+export const MD_REGEX = /!\[([^\]]*)\]\(((?:[^()]|\\[()]|\([^()]*\))+)\)/g;
 // The size suffix `|NNN` may be escaped as `\|NNN` when the embed sits inside
 // a table (unescaped `|` would break the table row), so both forms are accepted.
 export const WIKI_REGEX = /!\[\[([^\]|#]*\.(png|jpg|jpeg|gif|svg|webp|excalidraw))(#[^\]|]*)?(\\?\|[^\]]*)?\]\]/gi;
 export const PROPERTIES_REGEX = /^---\r?\n(?:[\s\S]*?\r?\n)?---\r?\n?/;
+
+function decodeMarkdownDestination(destination: string): string {
+    return destination.replace(/\\([()])/g, "$1");
+}
 
 const UPLOAD_CONCURRENCY = 5;
 
@@ -263,7 +267,7 @@ export default class ImageTagProcessor {
             
             const mdMatches = value.matchAll(MD_REGEX);
             for (const match of mdMatches) {
-                const imageUrl = match[2];
+                const imageUrl = decodeMarkdownDestination(match[2]);
                 
                 // Check if it's a web image and if upload web images is enabled
                 if (WebImageDownloader.isWebImage(imageUrl)) {
