@@ -22,7 +22,7 @@ describe("image-upload-toolkit settings panel (integration)", () => {
     it("renders every provider's settings section without throwing", async () => {
         await openObsidianSettingsTab({tabId: PLUGIN_ID, vaultPath: vault.path});
 
-        const results: Array<{id: string; ok: boolean; textLength: number; passwordInputs: number; hasTargetPath: boolean}> = [];
+        const results: Array<{id: string; ok: boolean; textLength: number; passwordInputs: number; hasTargetPath: boolean; hasCompressionControls: boolean}> = [];
         for (const id of STORE_IDS) {
             const result = await evalInObsidian({
                 input: {pluginId: PLUGIN_ID, storeId: id},
@@ -38,7 +38,13 @@ describe("image-upload-toolkit settings panel (integration)", () => {
                     const text = tab.containerEl?.textContent ?? "";
                     const passwordInputs = tab.containerEl?.querySelectorAll('input[type="password"]')?.length ?? 0;
                     const hasTargetPath = /target path/i.test(text);
-                    return {ok: text.length > 200, textLength: text.length, passwordInputs, hasTargetPath};
+                    const hasCompressionControls =
+                        /Image compression/.test(text) &&
+                        /Compress images before upload/.test(text) &&
+                        /Output format/.test(text) &&
+                        /Compression quality/.test(text) &&
+                        /Maximum width/.test(text);
+                    return {ok: text.length > 200, textLength: text.length, passwordInputs, hasTargetPath, hasCompressionControls};
                 },
                 vaultPath: vault.path,
             });
@@ -69,5 +75,7 @@ describe("image-upload-toolkit settings panel (integration)", () => {
         }
         // Qiniu Kodo exposes Target path in the settings panel
         expect(results.find((r) => r.id === "QINIU_KUDO")?.hasTargetPath).toBe(true);
+        // Image compression controls render consistently
+        expect(results.every((r) => r.hasCompressionControls)).toBe(true);
     });
 });

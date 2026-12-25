@@ -19,6 +19,7 @@ import type {GitHubSetting} from "./uploader/github/gitHubUploader";
 import type {R2Setting} from "./uploader/r2/r2Uploader";
 import type {B2Setting} from "./uploader/b2/b2Uploader";
 import type {GyazoSetting} from "./uploader/gyazo/gyazoUploader";
+import type {ImageCompressionFormat} from "./uploader/imageCompressor";
 
 export interface PublishSettings {
     imageAltText: boolean;
@@ -27,6 +28,10 @@ export interface PublishSettings {
     imageStore: string;
     showProgressModal: boolean; // New setting to control progress modal display
     uploadWebImages: boolean; // New setting to enable web image upload
+    compressImages: boolean; // Compress images locally before uploading
+    imageFormat: ImageCompressionFormat; // Output format: webp, jpeg, or original
+    imageQuality: number; // Lossy compression quality (50–95, default 82)
+    imageMaxWidth: number; // Maximum width in pixels (0 = no resize, default 1600)
     convertMermaid: boolean; // Convert mermaid code blocks to PNG images on publish
     mermaidScale: number; // Canvas scale factor for mermaid PNG export (1–4, default 2)
     mermaidTheme: string; // Mermaid render theme: default, dark, forest, neutral, base
@@ -50,6 +55,10 @@ const DEFAULT_SETTINGS: PublishSettings = {
     imageStore: ImageStore.IMGUR.id,
     showProgressModal: true, // Default to showing the modal
     uploadWebImages: false, // Default to disabled for backward compatibility
+    compressImages: false, // Default to disabled for backward compatibility
+    imageFormat: "webp",
+    imageQuality: 82,
+    imageMaxWidth: 1600,
     convertMermaid: false, // Default to disabled
     mermaidScale: 2, // 2x for crisp output on retina displays
     mermaidTheme: "default",

@@ -30,7 +30,9 @@ src/
 │   └── uploadProgressModal.ts      # Progress display modal
 └── uploader/
     ├── imageUploader.ts            # Base uploader interface
-    ├── imageUploaderBuilder.ts     # Thin registry-backed factory (providers/registry.ts)
+    ├── imageCompressor.ts          # Client-side Canvas compression + magic-byte/animation sniffing
+    ├── compressingImageUploader.ts # ImageUploader decorator applying ImageCompressor
+    ├── imageUploaderBuilder.ts     # Thin registry-backed factory (wraps with CompressingImageUploader when enabled)
     ├── imageTagProcessor.ts        # Markdown image parser & processor
     ├── mermaidProcessor.ts         # Mermaid-to-PNG conversion (v1.3.0)
     ├── webImageDownloader.ts       # Web image download utility (v1.2.0)
@@ -80,9 +82,10 @@ Each provider also ships a descriptor (`src/uploader/<provider>/provider.ts`) bu
 1. **Detection**: [`ImageTagProcessor`](src/uploader/imageTagProcessor.ts) parses markdown for local and web images
 2. **Mermaid Conversion** (v1.3.0): [`MermaidProcessor`](src/uploader/mermaidProcessor.ts) renders mermaid code blocks to PNG images and uploads them, replacing code blocks with image references in the clipboard output
 3. **Web Image Handling** (v1.2.0): [`WebImageDownloader`](src/uploader/webImageDownloader.ts) downloads external images if `uploadWebImages` is enabled
-4. **Upload**: Images are uploaded via the configured provider's `upload()` method
-5. **Replace**: Local/web paths are replaced with remote URLs
-6. **Output**: Updated markdown is copied to clipboard
+4. **Optional Compression**: When `compressImages` is `true`, [`buildUploader()`](src/uploader/imageUploaderBuilder.ts) wraps the provider uploader in [`CompressingImageUploader`](src/uploader/compressingImageUploader.ts), which delegates local, web, and Mermaid images to [`ImageCompressor`](src/uploader/imageCompressor.ts) (serialized decode/canvas/encode mutex with concurrency `1`, magic-byte sniffing, skip rules for GIF/SVG/Excalidraw/APNG/animated WebP, Mermaid quality floor `>= 0.90` WebP / `>= 0.92` JPEG, strict MIME + no-bloat validation, clean extension rewrite)
+5. **Upload**: Images are uploaded via the configured provider's `upload()` method
+6. **Replace**: Local/web paths are replaced with remote URLs
+7. **Output**: Updated markdown is copied to clipboard
 
 #### Mermaid Diagram Conversion (v1.3.0)
 - Converts mermaid code blocks (``` ```mermaid ``` ```) to PNG images during publish
@@ -209,6 +212,8 @@ npm run test:coverage   # Coverage report
 Current test files:
 - `gyazoUploader.test.ts` — Gyazo uploader (upload success, error handling, field omission)
 - `gitHubUploader.test.ts` — GitHub uploader (upload queue serialization, path template, URL encoding)
+- `imageCompressor.test.ts` — Magic-byte/animation sniffing, Excalidraw check, filename rewrite, option sanitization, resize math, codec adapter, mutex, fallbacks, and Mermaid quality floor
+- `compressingImageUploader.test.ts` — Decorator delegation and trailing `fullPath` filename rewriting
 - `imageStore.test.ts` — Provider registry and `normalizeId()` alias resolution
 - `isAlreadyHosted.test.ts` — Hosted-URL detection for all providers
 - `imageTagRegex.test.ts` — Markdown/Wiki image tag regex matching
@@ -276,6 +281,8 @@ The scripts upload to **real buckets**. They prefix sentinel filenames (`iut-*`,
 13. Verify wiki-link image syntax (`![[image.png]]`) is uploaded and rewritten
 14. Verify `ignoreProperties` strips YAML frontmatter from the clipboard output when enabled
 15. Verify `imageAltText` populates alt text from the original filename when enabled
+16. Verify client-side compression converts PNG/JPEG to WebP/JPEG/original, preserves alpha on WebP, flattens alpha to white on JPEG, respects `imageMaxWidth` (and `0` = no resize), and keeps Mermaid exports crisp (quality floor `>= 90` WebP / `>= 92` JPEG)
+17. Verify compression skips GIF, SVG, `.excalidraw`, `.excalidraw.png`, `.excalidraw.svg`, APNG, and animated WebP, and falls back to the original file when output is not smaller
 
 ## Common Issues & Solutions
 
@@ -386,6 +393,10 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
   "imageStore": "imgur",
   "showProgressModal": true,
   "uploadWebImages": false,
+  "compressImages": false,
+  "imageFormat": "webp",
+  "imageQuality": 82,
+  "imageMaxWidth": 1600,
   "convertMermaid": false,
   "mermaidScale": 2,
   "mermaidTheme": "default",

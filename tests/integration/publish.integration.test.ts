@@ -193,6 +193,148 @@ describe("image-upload-toolkit (integration)", () => {
         expect(outcome.clearedOnInvalidStore).toBe(true);
     });
 
+    it("compresses a large synthetic PNG to resized WebP and handles Mermaid exports in real Electron", async () => {
+        const outcome = await evalInObsidian({
+            input: {pluginId: PLUGIN_ID},
+            callback: async ({app, pluginId}) => {
+                const a = app as any;
+                const plugin = a.plugins.plugins[pluginId];
+                const origSettings = JSON.parse(JSON.stringify(plugin.settings));
+                const origWriteText = navigator.clipboard.writeText.bind(navigator.clipboard);
+                const noteName = `iut-compress-note-${Date.now()}.md`;
+
+                const uploaded: Array<{
+                    name: string;
+                    type: string;
+                    size: number;
+                    fullPath: string;
+                    headerRiff: string;
+                    headerWebp: string;
+                    decodedWidth: number;
+                    decodedHeight: number;
+                }> = [];
+
+                try {
+                    // Build a >1600px synthetic PNG with rich gradients/patterns so WebP compresses smaller
+                    const srcCanvas = activeDocument.createElement("canvas");
+                    srcCanvas.width = 2000;
+                    srcCanvas.height = 1200;
+                    const sctx = srcCanvas.getContext("2d");
+                    if (!sctx) throw new Error("2D context unavailable");
+                    const grad = sctx.createLinearGradient(0, 0, 2000, 1200);
+                    grad.addColorStop(0, "#1d4ed8");
+                    grad.addColorStop(0.5, "#10b981");
+                    grad.addColorStop(1, "#f59e0b");
+                    sctx.fillStyle = grad;
+                    sctx.fillRect(0, 0, 2000, 1200);
+                    for (let i = 0; i < 60; i++) {
+                        sctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.18)";
+                        sctx.beginPath();
+                        sctx.arc((i * 173) % 2000, (i * 97) % 1200, 40 + (i % 5) * 20, 0, Math.PI * 2);
+                        sctx.fill();
+                    }
+                    const pngBlob = await new Promise<Blob>((resolve, reject) => {
+                        srcCanvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png");
+                    });
+                    srcCanvas.width = 0;
+                    srcCanvas.height = 0;
+                    const inputPng = new File([pngBlob], "wide-photo.png", {type: "image/png"});
+
+                    plugin.settings.compressImages = true;
+                    plugin.settings.imageFormat = "webp";
+                    plugin.settings.imageQuality = 82;
+                    plugin.settings.imageMaxWidth = 1600;
+                    plugin.settings.convertMermaid = true;
+                    plugin.settings.mermaidScale = 2;
+                    plugin.settings.mermaidTheme = "default";
+                    plugin.settings.replaceOriginalDoc = false;
+                    plugin.settings.showProgressModal = false;
+                    plugin.setupImageUploader();
+
+                    // Intercept the inner provider uploader so real CompressingImageUploader + ImageCompressor run offline
+                    const recordUpload = async (file: File, fullPath: string) => {
+                        const buf = new Uint8Array(await file.arrayBuffer());
+                        const toAscii = (start: number, len: number) =>
+                            String.fromCharCode(...Array.from(buf.slice(start, start + len)));
+                        const bmp = await createImageBitmap(file);
+                        const w = bmp.width;
+                        const h = bmp.height;
+                        bmp.close();
+                        uploaded.push({
+                            name: file.name,
+                            type: file.type,
+                            size: file.size,
+                            fullPath,
+                            headerRiff: toAscii(0, 4),
+                            headerWebp: toAscii(8, 4),
+                            decodedWidth: w,
+                            decodedHeight: h,
+                        });
+                        return `https://cdn.example.test/${encodeURIComponent(file.name)}`;
+                    };
+                    (plugin.imageUploader as any).inner = {upload: recordUpload};
+
+                    // 1. Direct upload through real CompressingImageUploader
+                    await plugin.imageUploader.upload(inputPng, "attachments/wide-photo.png");
+
+                    // 2. Mermaid publish path through real CompressingImageUploader
+                    const markdown = [
+                        "```mermaid",
+                        "flowchart LR",
+                        "  A[Start Process] --> B{Validate Input}",
+                        "  B -->|Valid| C[Compress Image]",
+                        "  B -->|Invalid| D[Return Error]",
+                        "```",
+                    ].join("\n");
+                    await a.vault.create(noteName, markdown);
+                    const note = a.vault.getAbstractFileByPath(noteName);
+                    const leaf = a.workspace.getLeaf(true);
+                    await leaf.openFile(note);
+                    leaf.view.editor.setValue(markdown);
+                    navigator.clipboard.writeText = async () => {};
+                    await plugin.imageTagProcessor.process("PUBLISH");
+
+                    return {
+                        originalSize: inputPng.size,
+                        uploaded,
+                    };
+                } finally {
+                    navigator.clipboard.writeText = origWriteText;
+                    Object.assign(plugin.settings, origSettings);
+                    plugin.setupImageUploader();
+                    for (const leaf of a.workspace.getLeavesOfType("markdown")) {
+                        if (leaf.view?.getFile?.()?.path === noteName) leaf.detach();
+                    }
+                    const note = a.vault.getAbstractFileByPath(noteName);
+                    if (note) await a.vault.delete(note, true);
+                }
+            },
+            vaultPath: vault.path,
+        });
+
+        const photo = outcome.uploaded.find((u: any) => u.name.startsWith("wide-photo."));
+        expect(photo).toBeDefined();
+        expect(photo.name).toBe("wide-photo.webp");
+        expect(photo.fullPath).toBe("attachments/wide-photo.webp");
+        expect(photo.type).toBe("image/webp");
+        expect(photo.headerRiff).toBe("RIFF");
+        expect(photo.headerWebp).toBe("WEBP");
+        expect(photo.decodedWidth).toBe(1600);
+        expect(photo.decodedHeight).toBe(960);
+        expect(photo.size).toBeLessThan(outcome.originalSize);
+
+        const mermaid = outcome.uploaded.find((u: any) => u.name.startsWith("mermaid-export-"));
+        expect(mermaid).toBeDefined();
+        expect(mermaid.size).toBeGreaterThan(100);
+        // Mermaid exports are compressed to WebP when smaller (with >=0.90 quality floor)
+        expect(mermaid.name).toMatch(/^mermaid-export-.*\.(webp|png)$/);
+        if (mermaid.name.endsWith(".webp")) {
+            expect(mermaid.type).toBe("image/webp");
+            expect(mermaid.headerRiff).toBe("RIFF");
+            expect(mermaid.headerWebp).toBe("WEBP");
+        }
+    });
+
     it.skipIf(!hasCreds)("uploads a sentinel with the path template applied", async () => {
         const result = await evalInObsidian({
             input: {pluginId: PLUGIN_ID, b64: ONE_BY_ONE_PNG_BASE64},

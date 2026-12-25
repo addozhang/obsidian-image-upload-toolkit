@@ -88,6 +88,92 @@ describe("multi-provider live smoke tests (IUT_E2E_DATA_JSON)", () => {
                 const resp = await fetch(url);
                 expect(resp.status, `${spec.id} returned non-200 for ${url}`).toBe(200);
             }
+            if (spec.id === "CLOUDFLARE_R2") {
+                console.log(`[R2-SENTINEL] ${url}`);
+            }
         });
     }
+
+    const r2Cfg = liveData?.r2Setting;
+    const r2Configured = Boolean(
+        r2Cfg &&
+        ["accessKeyId", "secretAccessKey", "endpoint", "bucketName"].every(
+            (field) => typeof r2Cfg[field] === "string" && r2Cfg[field].trim().length > 0,
+        ),
+    );
+
+    it.skipIf(!r2Configured)("compresses a 2000x1200 PNG to resized WebP and uploads live to CLOUDFLARE_R2", async () => {
+        const stamp = Date.now();
+        const fileName = `iut-live-compress-${stamp}.png`;
+
+        const outcome = await evalInObsidian({
+            vaultPath: vault.path,
+            input: {
+                pluginId: PLUGIN_ID,
+                r2Cfg,
+                fileName,
+            },
+            callback: async ({app, pluginId, r2Cfg, fileName}) => {
+                const plugin = (app as any).plugins.plugins[pluginId];
+                const origSettings = JSON.parse(JSON.stringify(plugin.settings));
+
+                try {
+                    const canvas = activeDocument.createElement("canvas");
+                    canvas.width = 2000;
+                    canvas.height = 1200;
+                    const ctx = canvas.getContext("2d");
+                    if (!ctx) throw new Error("2D context unavailable");
+                    const grad = ctx.createLinearGradient(0, 0, 2000, 1200);
+                    grad.addColorStop(0, "#1d4ed8");
+                    grad.addColorStop(0.5, "#10b981");
+                    grad.addColorStop(1, "#f59e0b");
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, 0, 2000, 1200);
+                    for (let i = 0; i < 60; i++) {
+                        ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.18)";
+                        ctx.beginPath();
+                        ctx.arc((i * 173) % 2000, (i * 97) % 1200, 40 + (i % 5) * 20, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    const pngBlob = await new Promise<Blob>((resolve, reject) => {
+                        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png");
+                    });
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    const inputPng = new File([pngBlob], fileName, {type: "image/png"});
+
+                    plugin.settings.imageStore = "CLOUDFLARE_R2";
+                    plugin.settings.r2Setting = {...origSettings.r2Setting, ...r2Cfg};
+                    plugin.settings.compressImages = true;
+                    plugin.settings.imageFormat = "webp";
+                    plugin.settings.imageQuality = 82;
+                    plugin.settings.imageMaxWidth = 1600;
+                    plugin.setupImageUploader();
+
+                    const url = await plugin.imageUploader.upload(inputPng, fileName);
+                    return {url, originalSize: inputPng.size};
+                } finally {
+                    Object.assign(plugin.settings, origSettings);
+                    plugin.setupImageUploader();
+                }
+            },
+        });
+
+        console.log(`[R2-SENTINEL] ${outcome.url}`);
+        expect(outcome.url).toMatch(/\.webp$/);
+        if (r2Cfg.customDomainName) {
+            expect(new URL(outcome.url).hostname).toBe(new URL(r2Cfg.customDomainName).hostname);
+        }
+
+        const resp = await fetch(outcome.url);
+        expect(resp.status).toBe(200);
+        expect(resp.headers.get("content-type") || "").toContain("image/webp");
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        const toAscii = (start: number, len: number) =>
+            String.fromCharCode(...Array.from(bytes.slice(start, start + len)));
+        expect(toAscii(0, 4)).toBe("RIFF");
+        expect(toAscii(8, 4)).toBe("WEBP");
+        expect(bytes.byteLength).toBeLessThan(outcome.originalSize);
+        console.log(`[R2-COMPRESS] ${outcome.originalSize} B -> ${bytes.byteLength} B (${((1 - bytes.byteLength / outcome.originalSize) * 100).toFixed(1)}% smaller)`);
+    });
 });

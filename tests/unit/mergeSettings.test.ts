@@ -64,4 +64,21 @@ describe("mergeSettings", () => {
         mergeSettings(defaults, {provider: {token: "t", region: "eu", path: "p"}});
         expect(defaults.provider).toEqual({token: "", region: "auto", path: ""});
     });
+
+    it("backfills image compression defaults for legacy data.json files", () => {
+        const compressionDefaults = {
+            compressImages: false,
+            imageFormat: "webp",
+            imageQuality: 82,
+            imageMaxWidth: 1600,
+        };
+        const merged = mergeSettings(
+            {...defaults, ...compressionDefaults},
+            {flag: false} as any,
+        );
+        expect(merged.compressImages).toBe(false);
+        expect(merged.imageFormat).toBe("webp");
+        expect(merged.imageQuality).toBe(82);
+        expect(merged.imageMaxWidth).toBe(1600);
+    });
 });

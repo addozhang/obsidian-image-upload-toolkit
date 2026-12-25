@@ -121,6 +121,8 @@ export class Setting {
   constructor(_containerEl: any) {}
   setName(_name: string): this { return this; }
   setDesc(_desc: string): this { return this; }
+  setHeading(): this { return this; }
+  setDisabled(_disabled: boolean): this { return this; }
   addText(_cb: any): this { return this; }
   addToggle(_cb: any): this { return this; }
   addDropdown(_cb: any): this { return this; }

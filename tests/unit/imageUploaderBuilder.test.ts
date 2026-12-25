@@ -11,6 +11,7 @@ import KodoUploader from "../../src/uploader/qiniu/kodoUploader";
 import GitHubUploader from "../../src/uploader/github/gitHubUploader";
 import R2Uploader from "../../src/uploader/r2/r2Uploader";
 import B2Uploader from "../../src/uploader/b2/b2Uploader";
+import CompressingImageUploader from "../../src/uploader/compressingImageUploader";
 
 function settings(imageStore: string): any {
     return {
@@ -54,5 +55,23 @@ describe("imageUploaderBuilder", () => {
 
     it("throws for an unknown store id", () => {
         expect(() => buildUploader(settings("NOT_A_STORE"))).toThrow();
+    });
+
+    it("wraps provider uploader with CompressingImageUploader only when compressImages is true", () => {
+        const disabled = buildUploader({...settings(ImageStore.GITHUB.id), compressImages: false});
+        expect(disabled).toBeInstanceOf(GitHubUploader);
+
+        const enabled = buildUploader({
+            ...settings(ImageStore.GITHUB.id),
+            compressImages: true,
+            imageFormat: "webp",
+            imageQuality: 82,
+            imageMaxWidth: 1600,
+        });
+        expect(enabled).toBeInstanceOf(CompressingImageUploader);
+    });
+
+    it("still throws for unknown store id even when compressImages is true", () => {
+        expect(() => buildUploader({...settings("NOT_A_STORE"), compressImages: true})).toThrow();
     });
 });

@@ -37,7 +37,8 @@
 - ✅ **Real-Time Progress** - Optional progress modal with detailed feedback
 - ✅ **Flexible Paths** - Support for relative paths and dynamic path variables
 - ✅ **Web Image Upload** - Download and re-upload web images to your storage (optional)
-- ✅ **Mermaid Conversion** - Automatically convert mermaid diagrams to PNG images during publish (optional)
+- ✅ **Client-Side Image Compression** - Resize and compress images locally (WebP, JPEG, or original format) before upload (optional)
+- ✅ **Mermaid Conversion** - Automatically convert mermaid diagrams to images during publish (optional)
 
 ### Supported Storage Services (10 providers)
 | Service | Rating | Best For |
@@ -68,7 +69,11 @@ Perfect for publishing to static sites like [GitHub Pages](https://pages.github.
 - **Ignore note properties**: ✅ Recommended (removes frontmatter when publishing)
 - **Show progress modal**: ✅ Recommended (better user experience)
 - **Upload web images**: ❌ Optional (downloads and re-uploads web images to prevent link rot)
-- **Convert mermaid diagrams**: ❌ Optional (converts mermaid code blocks to PNG images during publish)
+- **Compress images before upload**: ❌ Optional (resizes and compresses local, web, and Mermaid images locally before uploading; original vault files are untouched)
+- **Output format**: `webp` (options: `webp` recommended, `jpeg`, or `original`)
+- **Compression quality**: `82` (slider `50–95`, step `1`; PNG under `original` remains lossless; Mermaid exports use a minimum floor of `90` for WebP and `92` for JPEG)
+- **Maximum width**: `1600` (pixels, `0` disables resizing; aspect ratio is preserved)
+- **Convert mermaid diagrams**: ❌ Optional (converts mermaid code blocks to images during publish)
 - **Mermaid scale**: 2 (image resolution multiplier, 1-4x)
 - **Mermaid theme**: default (options: default/dark/forest/neutral/base)
 
@@ -244,7 +249,8 @@ The plugin will contact one of the following hostnames depending on which storag
 ### Optional features that make additional requests
 
 - **Upload web images** (off by default): when enabled, the plugin downloads images referenced by `http(s)://` URLs in your note before re-uploading them to your configured storage. Requests go to whichever hostnames those URLs point to.
-- **Convert Mermaid diagrams to images** (off by default): Mermaid rendering happens entirely in the local Obsidian renderer; no network requests are made for diagram rendering itself. The resulting PNG is uploaded through your configured storage like any other image.
+- **Compress images before upload** (off by default): compression and resizing run entirely locally using the Chromium/Electron Canvas API inside Obsidian; no extra network requests are made and your original vault files are never modified.
+- **Convert Mermaid diagrams to images** (off by default): Mermaid rendering happens entirely in the local Obsidian renderer; no network requests are made for diagram rendering itself. The resulting image is uploaded through your configured storage like any other image.
 
 ### Credentials & data handling
 
@@ -299,6 +305,14 @@ The plugin will contact one of the following hostnames depending on which storag
 2. Verify the web image URL is accessible
 3. Some images may require authentication and cannot be downloaded
 4. Disable "Upload web images" if you only want to process local images
+
+#### Image Compression Skips a File or Keeps Original Size
+**Cause**: By design, compression skips files when re-encoding would be destructive or larger
+**Solution**:
+1. **Skipped formats**: GIF, SVG, `.excalidraw`, `.excalidraw.png`, `.excalidraw.svg`, AVIF/HEIC, animated PNG (APNG), and animated WebP are always uploaded untouched.
+2. **No-bloat fallback**: If the compressed output is equal to or larger than the original file (or exceeds canvas limits), the original file is uploaded instead.
+3. **PNG under `Original format`**: Canvas PNG output is lossless and ignores the quality setting, so unresized PNGs are skipped. Choose `WebP` or `JPEG` to shrink PNG screenshots.
+4. **Same-stem filename collisions**: Format conversion keeps clean filenames (e.g. `foo.png` → `foo.webp`, `foo.jpg` → `foo.webp`). On path-based providers (S3, R2, B2, OSS, COS, GitHub, Qiniu Kodo), two files with the same base name and different extensions in the same folder can collide on the remote key. Include `{random}` in your storage path template (e.g. `{year}/{mon}/{day}/{random}-{filename}`) to avoid collisions.
 
 ## 📈 Best Practices
 

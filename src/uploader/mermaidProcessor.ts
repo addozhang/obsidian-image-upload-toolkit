@@ -109,6 +109,8 @@ export default class MermaidProcessor {
                 canvas.height = canvasHeight;
                 const ctx = canvas.getContext("2d");
                 if (!ctx) {
+                    canvas.width = 0;
+                    canvas.height = 0;
                     reject(new Error("Failed to acquire 2D canvas context"));
                     return;
                 }
@@ -118,6 +120,8 @@ export default class MermaidProcessor {
                 ctx.scale(effectiveScale, effectiveScale);
                 ctx.drawImage(img, 0, 0);
                 canvas.toBlob((blob) => {
+                    canvas.width = 0;
+                    canvas.height = 0;
                     if (blob) resolve(blob);
                     else reject(new Error("canvas.toBlob returned null"));
                 }, "image/png");
