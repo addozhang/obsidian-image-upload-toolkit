@@ -16,10 +16,13 @@ export default class R2Uploader implements ImageUploader {
         this.endpoint = UploaderUtils.normalizeEndpoint(setting.endpoint);
         this.bucket = UploaderUtils.trimCredential(setting.bucketName);
         this.pathTmpl = setting.path;
-        this.customDomainName = setting.customDomainName;
+        this.customDomainName = UploaderUtils.trimCredential(setting.customDomainName);
     }
 
     async upload(image: File, fullPath: string): Promise<string> {
+        if (!this.customDomainName) {
+            throw new Error("Custom domain name (or R2.dev URL) is required for Cloudflare R2.");
+        }
         const arrayBuffer = await image.arrayBuffer();
         const key = UploaderUtils.generateName(this.pathTmpl, image.name).replace(/^\/+/, "");
         const encodedKey = encodeS3Path(key);
@@ -36,7 +39,10 @@ export default class R2Uploader implements ImageUploader {
             providerLabel: "Cloudflare R2",
         });
 
-        return UploaderUtils.customizeDomainName(key, this.customDomainName);
+        const baseDomain = (/^https?:\/\//i.test(this.customDomainName)
+            ? this.customDomainName
+            : `https://${this.customDomainName}`).replace(/\/+$/, "");
+        return `${baseDomain}/${encodedKey}`;
     }
 }
 

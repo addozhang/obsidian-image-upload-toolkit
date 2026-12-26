@@ -56,9 +56,9 @@ export default class ImagekitUploader implements ImageUploader {
             throw: false,
         });
 
-        const json = response.json as ImagekitUploadResponse | undefined;
+        const json = UploaderUtils.parseJsonResponse<ImagekitUploadResponse>(response);
         if (response.status !== 200) {
-            const errMsg = json?.message ?? response.text;
+            const errMsg = json?.message || UploaderUtils.truncateText(response.text) || "no response body";
             throw new ApiError(`ImageKit upload failed (${response.status}): ${errMsg}`);
         }
 

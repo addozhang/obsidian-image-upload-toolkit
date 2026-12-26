@@ -66,8 +66,9 @@ export const BACKBLAZE_B2_PROVIDER: ProviderDescriptor = {
     store: ImageStore.BACKBLAZE_B2,
     build: settings => new B2Uploader(settings.b2Setting),
     isHosted: (url, settings) => {
-        if (settings.b2Setting?.customDomainName) {
-            return UploaderUtils.matchesHost(url, settings.b2Setting.customDomainName);
+        const customDomain = settings.b2Setting?.customDomainName?.trim();
+        if (customDomain) {
+            return UploaderUtils.matchesHost(url, customDomain);
         }
         return UploaderUtils.matchesHost(url, "backblazeb2.com", true);
     },

@@ -69,8 +69,9 @@ export const COS_PROVIDER: ProviderDescriptor = {
     store: ImageStore.TENCENTCLOUD_COS,
     build: settings => new CosUploader(settings.cosSetting),
     isHosted: (url, settings) => {
-        if (settings.cosSetting?.customDomainName) {
-            return UploaderUtils.matchesHost(url, settings.cosSetting.customDomainName);
+        const customDomain = settings.cosSetting?.customDomainName?.trim();
+        if (customDomain) {
+            return UploaderUtils.matchesHost(url, customDomain);
         }
         return UploaderUtils.matchesHost(url, "myqcloud.com", true);
     },

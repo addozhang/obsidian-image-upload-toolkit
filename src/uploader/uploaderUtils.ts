@@ -30,11 +30,11 @@ export class UploaderUtils {
             : `${pathTmpl.replace(/\/+$/, '')}/{filename}`;
 
         return template
-                .replaceAll('{year}', year)
-                .replaceAll('{mon}', month)
-                .replaceAll('{day}', day)
-                .replaceAll('{random}', random)
-                .replaceAll('{filename}', imageName)
+                .replaceAll('{year}', () => year)
+                .replaceAll('{mon}', () => month)
+                .replaceAll('{day}', () => day)
+                .replaceAll('{random}', () => random)
+                .replaceAll('{filename}', () => imageName)
             ;
     }
 
@@ -76,6 +76,72 @@ export class UploaderUtils {
      */
     static encodePathKey(key: string): string {
         return key.split("/").map(encodeURIComponent).join("/");
+    }
+
+    /**
+     * Percent-encode a path per RFC 3986 while preserving slash separators.
+     * Escapes `!`, `'`, `(`, `)`, `*` in addition to encodeURIComponent so
+     * filenames containing parentheses cannot break Markdown image syntax.
+     */
+    static encodeRfc3986Path(path: string): string {
+        return path
+            .split("/")
+            .map(segment =>
+                encodeURIComponent(segment).replace(
+                    /[!'()*]/g,
+                    c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+                ),
+            )
+            .join("/");
+    }
+
+    /**
+     * Safely parse a JSON payload from an Obsidian requestUrl response without
+     * letting Obsidian's throwing `.json` getter mask HTTP status codes or
+     * non-JSON error bodies.
+     */
+    static parseJsonResponse<T>(response: { text?: string; json?: unknown }): T | undefined {
+        if (typeof response.text === "string" && response.text.trim().length > 0) {
+            try {
+                return JSON.parse(response.text) as T;
+            } catch {
+                return undefined;
+            }
+        }
+        try {
+            return response.json as T | undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    /**
+     * Case-insensitive lookup for an HTTP response header.
+     */
+    static getHeader(headers: Record<string, string> | undefined, name: string): string | undefined {
+        if (!headers) {
+            return undefined;
+        }
+        const target = name.toLowerCase();
+        for (const [key, value] of Object.entries(headers)) {
+            if (key.toLowerCase() === target) {
+                return value;
+            }
+        }
+        return undefined;
+    }
+
+    /**
+     * Truncate response body text so error notices and logs stay readable.
+     */
+    static truncateText(text: string | undefined, maxLength = 500): string {
+        if (!text) {
+            return "";
+        }
+        if (text.length <= maxLength) {
+            return text;
+        }
+        return `${text.slice(0, maxLength)}... (truncated)`;
     }
 
     /**

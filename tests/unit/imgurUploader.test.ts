@@ -67,4 +67,47 @@ describe("ImgurAnonymousUploader", () => {
 
         expect(requestSpy.mock.calls[0][0].headers.Authorization).toBe("Client-ID client-id");
     });
+
+    it("throws ApiError when 200 response is missing data.link or json throws", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValueOnce({
+            status: 200,
+            json: {data: {}},
+            text: "",
+            headers: {},
+        } as any);
+        const uploader = new ImgurAnonymousUploader("client-id");
+        await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow(/missing.*link/i);
+
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValueOnce({
+            status: 200,
+            text: "<html>ok</html>",
+            headers: {},
+            get json() {
+                throw new SyntaxError("Unexpected token <");
+            },
+        } as any);
+        await expect(uploader.upload(new File(["x"], "a.png"), "a.png")).rejects.toThrow(/missing.*link/i);
+    });
+
+    it("handles mixed-case Content-type, throwing json getter, and object error payloads", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValueOnce({
+            status: 503,
+            text: "Service Unavailable",
+            headers: {"Content-type": "application/json"},
+            get json() {
+                throw new SyntaxError("Unexpected token S");
+            },
+        } as any);
+        const uploader = new ImgurAnonymousUploader("client-id");
+        await expect(uploader.upload(new File(["x"], "a.png"), "a.png"))
+            .rejects.toThrow(/503.*Service Unavailable/);
+
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValueOnce({
+            status: 500,
+            text: '{"data":{"error":{"code":500,"message":"Over capacity"}}}',
+            headers: {"Content-type": "application/json"},
+        } as any);
+        await expect(uploader.upload(new File(["x"], "a.png"), "a.png"))
+            .rejects.toThrow(/Over capacity/);
+    });
 });

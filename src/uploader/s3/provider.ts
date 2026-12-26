@@ -66,8 +66,9 @@ export const AWS_S3_PROVIDER: ProviderDescriptor = {
     store: ImageStore.AWS_S3,
     build: settings => new AwsS3Uploader(settings.awsS3Setting),
     isHosted: (url, settings) => {
-        if (settings.awsS3Setting?.customDomainName) {
-            return UploaderUtils.matchesHost(url, settings.awsS3Setting.customDomainName);
+        const customDomain = settings.awsS3Setting?.customDomainName?.trim();
+        if (customDomain) {
+            return UploaderUtils.matchesHost(url, customDomain);
         }
         // AwsS3Uploader only ever returns *.amazonaws.com hosts or the
         // configured custom domain — don't treat third-party ".s3." hosts

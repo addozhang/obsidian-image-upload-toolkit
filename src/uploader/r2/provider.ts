@@ -66,8 +66,9 @@ export const CLOUDFLARE_R2_PROVIDER: ProviderDescriptor = {
     store: ImageStore.CLOUDFLARE_R2,
     build: settings => new R2Uploader(settings.r2Setting),
     isHosted: (url, settings) => {
-        if (settings.r2Setting?.customDomainName) {
-            return UploaderUtils.matchesHost(url, settings.r2Setting.customDomainName);
+        const customDomain = settings.r2Setting?.customDomainName?.trim();
+        if (customDomain) {
+            return UploaderUtils.matchesHost(url, customDomain);
         }
         return (
             UploaderUtils.matchesHost(url, "r2.dev", true) ||

@@ -94,4 +94,32 @@ describe("ImagekitUploader", () => {
         expect(call.throw).toBe(false);
         expect(call.headers.Authorization).toBe(`Basic ${Buffer.from("sk:").toString("base64")}`);
     });
+
+    it("surfaces HTTP status and body when non-200 response.json throws SyntaxError", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 502,
+            text: "<html>502 Bad Gateway</html>",
+            get json() {
+                throw new SyntaxError("Unexpected token <");
+            },
+        } as any);
+
+        const uploader = new ImagekitUploader(baseSetting());
+        await expect(uploader.upload(new File(["x"], "a.png"), "a.png"))
+            .rejects.toThrow(/502.*502 Bad Gateway/);
+    });
+
+    it("throws missing url ApiError when 200 response.json throws SyntaxError", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            text: "not json",
+            get json() {
+                throw new SyntaxError("Unexpected token n");
+            },
+        } as any);
+
+        const uploader = new ImagekitUploader(baseSetting());
+        await expect(uploader.upload(new File(["x"], "a.png"), "a.png"))
+            .rejects.toThrow(/missing 'url'/);
+    });
 });

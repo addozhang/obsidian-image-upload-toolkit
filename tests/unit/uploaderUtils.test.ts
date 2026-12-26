@@ -72,6 +72,11 @@ describe("UploaderUtils.generateName", () => {
 
     expect(result).toBe("2024/2024-01/pic.png");
   });
+
+  it("does not interpret $-patterns in filenames", () => {
+    expect(UploaderUtils.generateName("/{filename}", "price_$&_$$_test.png")).toBe("/price_$&_$$_test.png");
+    expect(UploaderUtils.generateName("uploads/{filename}", "a$`b$'c.png")).toBe("uploads/a$`b$'c.png");
+  });
 });
 
 describe("UploaderUtils.customizeDomainName", () => {
@@ -202,5 +207,65 @@ describe("UploaderUtils.normalizeEndpoint", () => {
 
   it("returns empty string for null", () => {
     expect(UploaderUtils.normalizeEndpoint(null)).toBe("");
+  });
+});
+
+describe("UploaderUtils.parseJsonResponse", () => {
+  it("parses JSON from response.text without invoking a throwing json getter", () => {
+    const resp = {
+      text: '{"url":"https://cdn.example/a.png"}',
+      get json() {
+        throw new Error("should not be called when text is present");
+      },
+    };
+    expect(UploaderUtils.parseJsonResponse<{ url: string }>(resp)).toEqual({
+      url: "https://cdn.example/a.png",
+    });
+  });
+
+  it("returns undefined on non-JSON response.text without throwing", () => {
+    const resp = {
+      text: "<html>502 Bad Gateway</html>",
+      get json() {
+        throw new SyntaxError("Unexpected token <");
+      },
+    };
+    expect(UploaderUtils.parseJsonResponse(resp)).toBeUndefined();
+  });
+
+  it("falls back to response.json when response.text is empty and catches getter throws", () => {
+    expect(UploaderUtils.parseJsonResponse({ text: "", json: { ok: true } })).toEqual({ ok: true });
+    expect(UploaderUtils.parseJsonResponse({
+      text: "",
+      get json() {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    })).toBeUndefined();
+  });
+});
+
+describe("UploaderUtils.getHeader", () => {
+  it("matches header names case-insensitively", () => {
+    expect(UploaderUtils.getHeader({ "Content-type": "application/json" }, "content-type")).toBe("application/json");
+    expect(UploaderUtils.getHeader({ "RETRY-AFTER": "30" }, "retry-after")).toBe("30");
+    expect(UploaderUtils.getHeader(undefined, "content-type")).toBeUndefined();
+  });
+});
+
+describe("UploaderUtils.truncateText", () => {
+  it("leaves short strings intact and truncates long strings", () => {
+    expect(UploaderUtils.truncateText("hello", 10)).toBe("hello");
+    expect(UploaderUtils.truncateText(undefined, 10)).toBe("");
+    const long = "a".repeat(600);
+    const truncated = UploaderUtils.truncateText(long, 500);
+    expect(truncated.length).toBeLessThan(600);
+    expect(truncated).toContain("truncated");
+  });
+});
+
+describe("UploaderUtils.encodeRfc3986Path", () => {
+  it("preserves slashes and encodes parentheses and RFC 3986 sub-delims per segment", () => {
+    expect(UploaderUtils.encodeRfc3986Path("images/my pic(1)!*' .png")).toBe("images/my%20pic%281%29%21%2A%27%20.png");
+    expect(UploaderUtils.encodeRfc3986Path("a%20b/c#d.png")).toBe("a%2520b/c%23d.png");
   });
 });

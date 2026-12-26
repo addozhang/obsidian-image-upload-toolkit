@@ -70,8 +70,9 @@ export const OSS_PROVIDER: ProviderDescriptor = {
     store: ImageStore.ALIYUN_OSS,
     build: settings => new OssUploader(settings.ossSetting),
     isHosted: (url, settings) => {
-        if (settings.ossSetting?.customDomainName) {
-            return UploaderUtils.matchesHost(url, settings.ossSetting.customDomainName);
+        const customDomain = settings.ossSetting?.customDomainName?.trim();
+        if (customDomain) {
+            return UploaderUtils.matchesHost(url, customDomain);
         }
         return UploaderUtils.matchesHost(url, "aliyuncs.com", true);
     },

@@ -133,4 +133,59 @@ describe("GyazoUploader", () => {
         const bodyText = getBodyText(req.body);
         expect(bodyText).not.toContain('filename="bad"\r\n');
     });
+
+    it("surfaces HTTP status and body when non-200 response.json throws SyntaxError", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 502,
+            text: "<html>Bad Gateway</html>",
+            get json() {
+                throw new SyntaxError("Unexpected token <");
+            },
+        } as any);
+
+        const uploader = new GyazoUploader({
+            accessToken: "test-token",
+            accessPolicy: "anyone",
+            desc: "",
+        });
+
+        await expect(uploader.upload(new File(["hello"], "image.png"), "/tmp/image.png"))
+            .rejects.toThrow(/502.*Bad Gateway/);
+    });
+
+    it("throws missing url ApiError when 200 response.json throws SyntaxError", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            text: "not json",
+            get json() {
+                throw new SyntaxError("Unexpected token n");
+            },
+        } as any);
+
+        const uploader = new GyazoUploader({
+            accessToken: "test-token",
+            accessPolicy: "anyone",
+            desc: "",
+        });
+
+        await expect(uploader.upload(new File(["hello"], "image.png"), "/tmp/image.png"))
+            .rejects.toThrow(/missing 'url'/);
+    });
+
+    it("does not throw when desc is null in persisted settings", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+            status: 200,
+            json: {url: "https://i.gyazo.com/ok.png"},
+            text: "",
+        } as any);
+
+        const uploader = new GyazoUploader({
+            accessToken: "test-token",
+            accessPolicy: "anyone",
+            desc: null as any,
+        });
+
+        await expect(uploader.upload(new File(["hello"], "image.png"), "/tmp/image.png"))
+            .resolves.toBe("https://i.gyazo.com/ok.png");
+    });
 });

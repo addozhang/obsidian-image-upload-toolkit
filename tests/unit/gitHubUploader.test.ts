@@ -166,4 +166,108 @@ describe("GitHubUploader", () => {
         expect(JSON.parse(putCall.body).branch).toBe("main");
         expect(url).toBe("https://raw.githubusercontent.com/owner/repo/main/first.png");
     });
+
+    it("surfaces HTTP status and HTML body when non-2xx PUT response.json throws SyntaxError", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {
+                status: 502,
+                text: "<html>Bad Gateway</html>",
+                get json() {
+                    throw new SyntaxError("Unexpected token < in JSON at position 0");
+                },
+            };
+        }) as any);
+
+        const uploader = createUploader();
+        await expect(uploader.upload(new File(["data"], "a.png"), "/a.png"))
+            .rejects.toThrow(/502.*Bad Gateway/);
+    });
+
+    it("encodes branch segments and parentheses in API and raw URLs", async () => {
+        const requestSpy = vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {status: 201, json: {}, text: ""};
+        }) as any);
+
+        const uploader = new GitHubUploader({
+            repositoryName: "owner/repo",
+            branchName: "feature/my branch#1",
+            token: "token",
+            path: "{filename}",
+        });
+
+        const url = await uploader.upload(new File(["data"], "img(1).png"), "/img(1).png");
+        const putCall = requestSpy.mock.calls.find(c => c[0].method === "PUT")![0];
+        expect(putCall.url).toBe("https://api.github.com/repos/owner/repo/contents/img%281%29.png");
+        expect(url).toBe("https://raw.githubusercontent.com/owner/repo/feature/my%20branch%231/img%281%29.png");
+    });
+
+    it("normalizes leading/trailing slashes in repositoryName and rejects malformed repo or empty token", async () => {
+        vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, json: {}, text: ""};
+            return {status: 201, json: {}, text: ""};
+        }) as any);
+
+        const valid = new GitHubUploader({
+            repositoryName: " /owner/repo/ ",
+            branchName: "main",
+            token: "token",
+            path: "",
+        });
+        await expect(valid.upload(new File(["data"], "a.png"), "/a.png"))
+            .resolves.toBe("https://raw.githubusercontent.com/owner/repo/main/a.png");
+
+        for (const badRepo of ["only-owner", "a/b/c", "https://github.com/a/b", ""]) {
+            const bad = new GitHubUploader({
+                repositoryName: badRepo,
+                branchName: "main",
+                token: "token",
+                path: "",
+            });
+            await expect(bad.upload(new File(["data"], "a.png"), "/a.png"))
+                .rejects.toThrow(/repository/i);
+        }
+
+        const noToken = new GitHubUploader({
+            repositoryName: "owner/repo",
+            branchName: "main",
+            token: "   ",
+            path: "",
+        });
+        await expect(noToken.upload(new File(["data"], "a.png"), "/a.png"))
+            .rejects.toThrow(/token/i);
+    });
+
+    it("fails fast on non-404 GET lookup errors and surfaces Retry-After on rate limits", async () => {
+        for (const status of [401, 403, 429, 500]) {
+            const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValueOnce({
+                status,
+                headers: status === 429 ? {"Retry-After": "42"} : {},
+                text: `error-${status}`,
+            } as any);
+
+            const uploader = createUploader();
+            const err = await uploader.upload(new File(["data"], "a.png"), "/a.png").catch((e: unknown) => e);
+            expect(err).toBeInstanceOf(Error);
+            expect((err as Error).message).toContain(String(status));
+            if (status === 429) {
+                expect((err as Error).message).toContain("42");
+            }
+            expect(requestSpy).toHaveBeenCalledTimes(1);
+            vi.restoreAllMocks();
+        }
+
+        vi.spyOn(obsidian, "requestUrl").mockImplementation((async (req: any) => {
+            if (req.method === "GET") return {status: 404, text: ""};
+            return {
+                status: 429,
+                headers: {"retry-after": "17"},
+                text: '{"message":"rate limited"}',
+            };
+        }) as any);
+        const uploader = createUploader();
+        await expect(uploader.upload(new File(["data"], "a.png"), "/a.png"))
+            .rejects.toThrow(/429.*17/);
+    });
 });

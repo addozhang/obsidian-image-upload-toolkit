@@ -19,10 +19,15 @@ export default class GitHubUploader implements ImageUploader {
 
     constructor(setting: GitHubSetting) {
         this.token = UploaderUtils.trimCredential(setting.token);
-        const repoSpec = UploaderUtils.trimCredential(setting.repositoryName);
-        const [owner = "", repo = ""] = repoSpec.split("/");
-        this.owner = owner.trim();
-        this.repo = repo.trim();
+        const repoSpec = UploaderUtils.trimCredential(setting.repositoryName).replace(/^\/+|\/+$/g, "");
+        const parts = repoSpec.split("/");
+        if (parts.length === 2) {
+            this.owner = parts[0].trim();
+            this.repo = parts[1].trim();
+        } else {
+            this.owner = "";
+            this.repo = "";
+        }
         this.branch = UploaderUtils.trimCredential(setting.branchName) || "main";
         this.path = setting.path;
     }
@@ -52,31 +57,43 @@ export default class GitHubUploader implements ImageUploader {
 
     private async uploadFile(image: File, fullPath: string): Promise<string> {
         try {
+            if (!this.owner || !this.repo || this.owner.includes(":")) {
+                throw new Error("Invalid GitHub repository name. Expected format: owner/repo.");
+            }
+            if (!this.token) {
+                throw new Error("GitHub access token is required.");
+            }
+
             const arrayBuffer = await image.arrayBuffer();
             const base64Content = Buffer.from(arrayBuffer).toString("base64");
 
             const filePath = UploaderUtils.generateName(this.path, image.name).replace(/^\/+/, "");
-            const encodedPath = UploaderUtils.encodePathKey(filePath);
+            const encodedPath = UploaderUtils.encodeRfc3986Path(filePath);
+            const encodedOwner = encodeURIComponent(this.owner);
+            const encodedRepo = encodeURIComponent(this.repo);
+            const encodedBranch = UploaderUtils.encodeRfc3986Path(this.branch);
             const contentsUrl =
-                `${GITHUB_API_BASE}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/${encodedPath}`;
+                `${GITHUB_API_BASE}/repos/${encodedOwner}/${encodedRepo}/contents/${encodedPath}`;
 
             // Get the SHA of the file if it exists (needed for updating)
             let fileSha: string | undefined;
-            try {
-                const existing = await requestUrl({
-                    url: `${contentsUrl}?ref=${encodeURIComponent(this.branch)}`,
-                    method: "GET",
-                    headers: this.buildHeaders(),
-                    throw: false,
-                });
-                if (existing.status === 200) {
-                    const data = existing.json as GitHubContentResponse | GitHubContentResponse[] | undefined;
-                    if (data && !Array.isArray(data) && typeof data.sha === "string") {
-                        fileSha = data.sha;
-                    }
+            const existing = await requestUrl({
+                url: `${contentsUrl}?ref=${encodeURIComponent(this.branch)}`,
+                method: "GET",
+                headers: this.buildHeaders(),
+                throw: false,
+            });
+            if (existing.status === 200) {
+                const data = UploaderUtils.parseJsonResponse<GitHubContentResponse | GitHubContentResponse[]>(existing);
+                if (data && !Array.isArray(data) && typeof data.sha === "string") {
+                    fileSha = data.sha;
                 }
-            } catch {
-                // File lookup failure should not prevent attempting a create
+            } else if (existing.status !== 404) {
+                const errData = UploaderUtils.parseJsonResponse<GitHubContentResponse>(existing);
+                const retryAfter = UploaderUtils.getHeader(existing.headers, "retry-after");
+                const retryHint = retryAfter ? ` (Retry-After: ${retryAfter}s)` : "";
+                const message = errData?.message || UploaderUtils.truncateText(existing.text) || "no response body";
+                throw new Error(`GitHub lookup failed (${existing.status})${retryHint}: ${message}`);
             }
 
             const payload: Record<string, string> = {
@@ -97,14 +114,18 @@ export default class GitHubUploader implements ImageUploader {
             });
 
             if (response.status < 200 || response.status >= 300) {
-                const errData = response.json as GitHubContentResponse | undefined;
-                const message = errData?.message || response.text || "no response body";
-                throw new Error(`GitHub upload failed (${response.status}): ${message}`);
+                const errData = UploaderUtils.parseJsonResponse<GitHubContentResponse>(response);
+                const retryAfter = UploaderUtils.getHeader(response.headers, "retry-after");
+                const retryHint = retryAfter && (response.status === 403 || response.status === 429)
+                    ? ` (Retry-After: ${retryAfter}s)`
+                    : "";
+                const message = errData?.message || UploaderUtils.truncateText(response.text) || "no response body";
+                throw new Error(`GitHub upload failed (${response.status})${retryHint}: ${message}`);
             }
 
             // Return the URL to the uploaded image
             // Format: https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}
-            return `https://raw.githubusercontent.com/${this.owner}/${this.repo}/${this.branch}/${encodedPath}`;
+            return `https://raw.githubusercontent.com/${encodedOwner}/${encodedRepo}/${encodedBranch}/${encodedPath}`;
         } catch (error) {
             console.error("Error uploading to GitHub:", error);
             throw error;

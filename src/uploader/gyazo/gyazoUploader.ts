@@ -42,12 +42,12 @@ export default class GyazoUploader implements ImageUploader {
         });
 
         if (response.status !== 200) {
-            const errorData = response.json as GyazoUploadResponse | undefined;
-            const message = errorData?.message || response.text || `Gyazo upload failed (${response.status})`;
+            const errorData = UploaderUtils.parseJsonResponse<GyazoUploadResponse>(response);
+            const message = errorData?.message || UploaderUtils.truncateText(response.text) || `Gyazo upload failed (${response.status})`;
             throw new ApiError(`Gyazo upload failed (${response.status}): ${message}`);
         }
 
-        const url = (response.json as GyazoUploadResponse | undefined)?.url;
+        const url = UploaderUtils.parseJsonResponse<GyazoUploadResponse>(response)?.url;
         if (!url) {
             throw new ApiError("Gyazo upload succeeded but response missing 'url' field");
         }
@@ -71,8 +71,9 @@ export default class GyazoUploader implements ImageUploader {
 
         parts.push(this.encodeField(boundary, "access_policy", this.setting.accessPolicy));
 
-        if (this.setting.desc.trim()) {
-            parts.push(this.encodeField(boundary, "desc", this.setting.desc.trim()));
+        const desc = this.setting.desc?.trim();
+        if (desc) {
+            parts.push(this.encodeField(boundary, "desc", desc));
         }
 
         parts.push(encoder.encode(`--${boundary}--\r\n`));
