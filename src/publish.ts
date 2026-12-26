@@ -1,4 +1,5 @@
 import {
+    MarkdownView,
     Notice,
     Plugin,
 } from "obsidian";
@@ -15,11 +16,12 @@ import type {ImagekitSetting} from "./uploader/imagekit/imagekitUploader";
 import type {AwsS3Setting} from "./uploader/s3/awsS3Uploader";
 import type {CosSetting} from "./uploader/cos/cosUploader";
 import type {KodoSetting} from "./uploader/qiniu/kodoUploader";
+import {DEFAULT_QINIU_ZONE} from "./uploader/qiniu/common";
 import type {GitHubSetting} from "./uploader/github/gitHubUploader";
 import type {R2Setting} from "./uploader/r2/r2Uploader";
 import type {B2Setting} from "./uploader/b2/b2Uploader";
 import type {GyazoSetting} from "./uploader/gyazo/gyazoUploader";
-import type {ImageCompressionFormat} from "./uploader/imageCompressor";
+import {sanitizeCompressionOptions, type ImageCompressionFormat} from "./uploader/imageCompressor";
 
 export interface PublishSettings {
     imageAltText: boolean;
@@ -107,7 +109,8 @@ const DEFAULT_SETTINGS: PublishSettings = {
         secretKey: "",
         bucket: "",
         customDomainName: "",
-        path: ""
+        path: "",
+        zone: DEFAULT_QINIU_ZONE,
     },
     githubSetting: {
         repositoryName: "",
@@ -149,26 +152,46 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * non-plain values are replaced wholesale; explicit undefined values and
  * prototype-polluting keys are ignored.
  */
-export function mergeSettings<D extends Record<string, unknown>>(defaults: D, loaded: Partial<D> | null | undefined): D {
-    const result = {} as D;
-    for (const [key, value] of Object.entries(defaults)) {
-        (result as Record<string, unknown>)[key] = isPlainObject(value) ? mergeSettings(value, null) : value;
+export function mergeSettings<D extends object>(defaults: D, loaded: Partial<D> | null | undefined): D {
+    const result = {} as Record<string, unknown>;
+    const defaultRecord = defaults as Record<string, unknown>;
+    for (const [key, value] of Object.entries(defaultRecord)) {
+        result[key] = isPlainObject(value) ? mergeSettings(value, null) : value;
     }
     if (!loaded) {
-        return result;
+        return result as D;
     }
-    for (const [key, value] of Object.entries(loaded)) {
+    for (const [key, value] of Object.entries(loaded as Record<string, unknown>)) {
         if (UNSAFE_KEYS.has(key)) {
             continue;
         }
-        const defaultValue = (defaults as Record<string, unknown>)[key];
-        if (isPlainObject(defaultValue) && isPlainObject(value)) {
-            (result as Record<string, unknown>)[key] = mergeSettings(defaultValue, value);
-        } else if (value !== undefined) {
-            (result as Record<string, unknown>)[key] = value;
+        const defaultValue = defaultRecord[key];
+        if (isPlainObject(defaultValue)) {
+            if (isPlainObject(value)) {
+                result[key] = mergeSettings(defaultValue, value);
+            }
+            continue;
         }
+        if (value === undefined || value === null) {
+            continue;
+        }
+        if (defaultValue !== undefined) {
+            if (Array.isArray(defaultValue)) {
+                if (Array.isArray(value)) {
+                    result[key] = value;
+                }
+                continue;
+            }
+            if (typeof value !== typeof defaultValue) {
+                continue;
+            }
+            if (typeof value === "number" && !Number.isFinite(value)) {
+                continue;
+            }
+        }
+        result[key] = value;
     }
-    return result;
+    return result as D;
 }
 
 export default class ObsidianPublish extends Plugin {
@@ -187,8 +210,12 @@ export default class ObsidianPublish extends Plugin {
             id: "publish-page",
             name: "Publish page",
             checkCallback: (checking: boolean) => {
+                const hasEditor = Boolean(this.app.workspace.getActiveViewOfType(MarkdownView));
+                if (!hasEditor) {
+                    return false;
+                }
                 if (!checking) {
-                    this.publish()
+                    this.publish();
                 }
                 return true;
             }
@@ -204,6 +231,14 @@ export default class ObsidianPublish extends Plugin {
         const loadedData = (await this.loadData()) as Partial<PublishSettings> | null;
         this.settings = mergeSettings(DEFAULT_SETTINGS, loadedData);
         this.settings.imageStore = ImageStore.normalizeId(this.settings.imageStore);
+        const compression = sanitizeCompressionOptions({
+            format: this.settings.imageFormat,
+            quality: this.settings.imageQuality,
+            maxWidth: this.settings.imageMaxWidth,
+        });
+        this.settings.imageFormat = compression.format;
+        this.settings.imageQuality = compression.quality;
+        this.settings.imageMaxWidth = compression.maxWidth;
     }
 
     async saveSettings() {

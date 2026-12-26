@@ -235,6 +235,11 @@ describe("sanitizeCompressionOptions", () => {
             quality: 82,
             maxWidth: 1600,
         });
+        expect(sanitizeCompressionOptions({maxWidth: null as any})).toEqual({
+            format: "webp",
+            quality: 82,
+            maxWidth: 1600,
+        });
         expect(sanitizeCompressionOptions({
             format: "avif" as any,
             quality: 10,

@@ -100,8 +100,8 @@ export default class MermaidProcessor {
                         MAX_CANVAS_DIMENSION / canvasWidth,
                         MAX_CANVAS_DIMENSION / canvasHeight
                     );
-                    canvasWidth = Math.floor(canvasWidth * downscale);
-                    canvasHeight = Math.floor(canvasHeight * downscale);
+                    canvasWidth = Math.max(1, Math.floor(canvasWidth * downscale));
+                    canvasHeight = Math.max(1, Math.floor(canvasHeight * downscale));
                 }
 
                 const canvas = activeDocument.createElement("canvas");
@@ -169,7 +169,11 @@ export default class MermaidProcessor {
             const parsedFontSize = parseFloat(computed?.fontSize || "14");
             const fontSize = Number.isFinite(parsedFontSize) && parsedFontSize > 0 ? parsedFontSize : 14;
             const fontFamily = computed?.fontFamily || "sans-serif";
-            const fill = computed?.color || "#333";
+            const computedColor = computed?.color;
+            const isDetachedDefaultBlack = !computedColor || computedColor === "rgb(0, 0, 0)";
+            const fill = this.theme === "dark" && isDetachedDefaultBlack
+                ? "#e0e0e0"
+                : (computedColor || "#333");
 
             const textEl = ownerDoc.createElementNS(SVG_NS, "text");
             textEl.setAttribute("text-anchor", "middle");
@@ -209,19 +213,24 @@ export default class MermaidProcessor {
     private extractTextLines(fo: Element): string[] {
         const lines: string[] = [];
         let current = "";
+        const flush = () => {
+            const trimmed = current.replace(/\s+/g, " ").trim();
+            if (trimmed) lines.push(trimmed);
+            current = "";
+        };
         const walk = (node: Node) => {
             if (node.nodeType === Node.TEXT_NODE) {
-                current += node.textContent?.trim() || "";
+                current += node.textContent || "";
             } else if (node.nodeType === Node.ELEMENT_NODE) {
                 if ((node as Element).tagName.toLowerCase() === "br") {
-                    if (current) { lines.push(current); current = ""; }
+                    flush();
                 } else {
                     node.childNodes.forEach(walk);
                 }
             }
         };
         fo.childNodes.forEach(walk);
-        if (current) lines.push(current);
+        flush();
         return lines;
     }
 
@@ -232,12 +241,17 @@ export default class MermaidProcessor {
     }
 
     private fixSvgDimensions(svgEl: SVGSVGElement): void {
-        const viewBox = svgEl.getAttribute("viewBox")?.split(/[\s,]+/).map(Number);
+        const rawViewBox = svgEl.getAttribute("viewBox")?.trim();
+        const viewBox = rawViewBox ? rawViewBox.split(/[\s,]+/).map(Number) : undefined;
         const isAbsolute = (v: string | null) =>
             v != null && parseFloat(v) > 0 && /^\d+(\.\d+)?(px)?$/.test(v.trim());
 
         if (!isAbsolute(svgEl.getAttribute("width")) || !isAbsolute(svgEl.getAttribute("height"))) {
-            if (viewBox?.length === 4) {
+            if (
+                viewBox?.length === 4 &&
+                Number.isFinite(viewBox[2]) && viewBox[2] > 0 &&
+                Number.isFinite(viewBox[3]) && viewBox[3] > 0
+            ) {
                 svgEl.setAttribute("width", String(viewBox[2]));
                 svgEl.setAttribute("height", String(viewBox[3]));
             } else {

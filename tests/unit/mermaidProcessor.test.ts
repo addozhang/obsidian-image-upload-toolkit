@@ -235,4 +235,54 @@ describe("MermaidProcessor svgToPng canvas scaling and theme background", () => 
     expect(res.value).toBe(withBlock);
     expect(res.generatedUrls.size).toBe(0);
   });
+
+  it("preserves spaces between inline elements in extractTextLines and uses light fallback text in dark theme", () => {
+    const darkProcessor = new MermaidProcessor(mockUploader, 2, "dark");
+    const rawSvg = [
+      '<svg viewBox=" 0 0 400 300 ">',
+      '<foreignObject x="10" y="20" width="120" height="40"><div><span>Hello </span><b>world</b></div></foreignObject>',
+      "</svg>",
+    ].join("");
+
+    const sanitized = (darkProcessor as any).sanitizeSvg(rawSvg) as string;
+    expect(sanitized).toContain("Hello world");
+    expect(sanitized).toContain('width="400"');
+    expect(sanitized).toContain('height="300"');
+    expect(sanitized).not.toContain('fill="#333"');
+    expect(sanitized).not.toContain('fill="rgb(0, 0, 0)"');
+  });
+
+  it("clamps downscaled canvas dimensions to at least 1 pixel on extreme aspect ratios", async () => {
+    const origCreateElement = document.createElement.bind(document);
+    let capturedHeight = -1;
+    const ctx = { fillStyle: "", fillRect: vi.fn(), scale: vi.fn(), drawImage: vi.fn() };
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      const el = origCreateElement(tag);
+      if (tag === "canvas") {
+        (el as any).getContext = () => ctx;
+        (el as any).toBlob = (cb: (b: Blob) => void) => {
+          capturedHeight = (el as HTMLCanvasElement).height;
+          cb(new Blob(["png"], { type: "image/png" }));
+        };
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    class FakeImage {
+      naturalWidth = 100000;
+      naturalHeight = 1;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) { queueMicrotask(() => this.onload?.()); }
+    }
+    const OrigImg = globalThis.Image;
+    globalThis.Image = FakeImage as unknown as typeof Image;
+    try {
+      const processor = new MermaidProcessor(mockUploader, 2, "default");
+      await (processor as any).svgToPng('<svg width="100000" height="1"></svg>');
+      expect(capturedHeight).toBeGreaterThanOrEqual(1);
+    } finally {
+      globalThis.Image = OrigImg;
+    }
+  });
 });

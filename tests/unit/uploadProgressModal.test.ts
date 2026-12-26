@@ -59,7 +59,6 @@ describe("UploadProgressModal", () => {
 
         const text = modal.modalEl.textContent ?? "";
         expect(text).toContain("Completed with errors");
-        expect(text).toContain("2 failed");
         expect(text).toContain("1 succeeded");
         expect(text).toContain("2 failed");
 
@@ -100,8 +99,9 @@ describe("UploadProgressModal", () => {
 
         const items = modal.modalEl.querySelectorAll(".image-item");
         expect(items).toHaveLength(2);
-        const icons = Array.from(modal.modalEl.querySelectorAll(".image-status-icon")).map(el => el.className);
-        expect(icons.some(c => c.includes("success"))).toBe(true);
-        expect(icons.some(c => c.includes("failed"))).toBe(true);
+        const ch1Icon = items[0].querySelector(".image-status-icon");
+        const ch2Icon = items[1].querySelector(".image-status-icon");
+        expect(ch1Icon?.className).toContain("success");
+        expect(ch2Icon?.className).toContain("failed");
     });
 });

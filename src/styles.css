@@ -106,6 +106,13 @@
     color: var(--text-muted);
 }
 
+.upload-progress-modal .image-status-icon {
+    flex-shrink: 0;
+}
+
 .upload-progress-modal .image-name {
     font-size: var(--font-ui-small);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

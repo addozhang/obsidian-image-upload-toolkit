@@ -9,11 +9,44 @@ import ImageStore from "../imageStore";
 import {errorMessage} from "./errorUtils";
 import {getProvider} from "../providers/registry";
 
-export const MD_REGEX = /!\[([^\]]*)\]\(([^)]*)\)/g;
+export const MD_REGEX = /!\[([^\]]*)\]\(((?:[^()\n]|\([^()\n]*\))+?)(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
 // The size suffix `|NNN` may be escaped as `\|NNN` when the embed sits inside
 // a table (unescaped `|` would break the table row), so both forms are accepted.
 export const WIKI_REGEX = /!\[\[([^\]|#]*\.(png|jpg|jpeg|gif|svg|webp|excalidraw))(#[^\]|]*)?(\\?\|[^\]]*)?\]\]/gi;
 export const PROPERTIES_REGEX = /^---\r?\n(?:[\s\S]*?\r?\n)?---\r?\n?/;
+// Matches YAML frontmatter, fenced code blocks (``` or ~~~), and inline code spans.
+const PROTECTED_REGION_REGEX = /(^---\r?\n(?:[\s\S]*?\r?\n)?---\r?\n?)|((?:```|~~~)[\s\S]*?(?:```|~~~)|`[^`\n]+`)/g;
+
+/**
+ * Replace protected regions (YAML frontmatter, fenced code blocks, inline code)
+ * with same-length placeholders while preserving line breaks, or run a callback
+ * only on unprotected Markdown prose.
+ */
+function mapOutsideProtectedRegions(text: string, transform: (segment: string) => string): string {
+    const frontmatterMatch = PROPERTIES_REGEX.exec(text);
+    const frontmatter = frontmatterMatch ? frontmatterMatch[0] : "";
+    const body = frontmatter ? text.slice(frontmatter.length) : text;
+
+    const codePattern = new RegExp(PROTECTED_REGION_REGEX.source, "g");
+    let result = frontmatter;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = codePattern.exec(body)) !== null) {
+        if (match.index > lastIndex) {
+            result += transform(body.slice(lastIndex, match.index));
+        }
+        result += match[0];
+        lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < body.length) {
+        result += transform(body.slice(lastIndex));
+    }
+    return result;
+}
+
+function escapeAltText(name: string): string {
+    return name.replaceAll("[", "\\[").replaceAll("]", "\\]");
+}
 
 const UPLOAD_CONCURRENCY = 5;
 
@@ -49,20 +82,26 @@ export interface ReplacementImage {
  * become spaces).
  */
 export function applyReplacements(text: string, images: ReplacementImage[], imageAltText: boolean): string {
-    let result = text;
-    for (const image of images) {
-        const altText = imageAltText
-            ? path.parse(image.name)?.name?.replaceAll("-", " ")?.replaceAll("_", " ")
-            : '';
-        const replacement = `![${altText}](${image.url})`;
-        const sources = image.sources && image.sources.length > 0 ? image.sources : [image.source];
-        for (const src of sources) {
-            // Use a callback so `$` sequences in filenames/URLs (`$$`, `$&`, etc.)
-            // are inserted literally rather than interpreted as replacement patterns.
-            result = result.replaceAll(src, () => replacement);
-        }
+    if (images.length === 0) {
+        return text;
     }
-    return result;
+    return mapOutsideProtectedRegions(text, segment => {
+        let result = segment;
+        for (const image of images) {
+            const rawAlt = imageAltText
+                ? path.parse(image.name)?.name?.replaceAll("-", " ")?.replaceAll("_", " ")
+                : '';
+            const altText = rawAlt ? escapeAltText(rawAlt) : '';
+            const replacement = `![${altText}](${image.url})`;
+            const sources = image.sources && image.sources.length > 0 ? image.sources : [image.source];
+            for (const src of sources) {
+                // Use a callback so `$` sequences in filenames/URLs (`$$`, `$&`, etc.)
+                // are inserted literally rather than interpreted as replacement patterns.
+                result = result.replaceAll(src, () => replacement);
+            }
+        }
+        return result;
+    });
 }
 
 // Return type for resolveImagePath method
@@ -100,8 +139,12 @@ export default class ImageTagProcessor {
         // Lock onto the active editor/file at the start of publish so switching
         // tabs mid-upload never mutates a different note.
         const targetEditor = this.getEditor();
+        if (!targetEditor) {
+            new Notice("No active Markdown editor.");
+            return;
+        }
         const sourceFilePath = this.app.workspace.getActiveFile()?.path || "";
-        let value = targetEditor ? targetEditor.getValue() : "";
+        let value = targetEditor.getValue();
         const basePath = this.adapter.getBasePath();
 
         // Convert mermaid code blocks to images if enabled
@@ -256,12 +299,21 @@ export default class ImageTagProcessor {
         const images: Image[] = [];
         
         try {
-            const wikiMatches = value.matchAll(WIKI_REGEX);
+            // Mask YAML frontmatter, fenced code blocks, and inline code spans so
+            // example tags inside them are neither uploaded nor replaced.
+            const chunks: string[] = [];
+            mapOutsideProtectedRegions(value, segment => {
+                chunks.push(segment);
+                return segment;
+            });
+            const scannable = chunks.join("\n");
+
+            const wikiMatches = scannable.matchAll(WIKI_REGEX);
             for (const match of wikiMatches) {
                 this.processMatched(match[1], match[0], images, sourceFilePath);
             }
             
-            const mdMatches = value.matchAll(MD_REGEX);
+            const mdMatches = scannable.matchAll(MD_REGEX);
             for (const match of mdMatches) {
                 const imageUrl = match[2];
                 
@@ -276,17 +328,17 @@ export default class ImageTagProcessor {
                 }
                 
                 // Skip non-image local files (e.g., .pdf, .txt) to prevent invalid uploads
-                const localPath = imageUrl.split('?')[0];
+                const localPath = imageUrl.split(/[?#]/)[0];
                 if (!/\.(png|jpg|jpeg|gif|svg|webp|excalidraw)$/i.test(localPath)) {
                     continue;
                 }
 
-                let decodedName = imageUrl;
+                let decodedName = localPath;
                 try {
-                    decodedName = decodeURI(imageUrl);
+                    decodedName = decodeURI(localPath);
                 } catch {
                     // Keep raw path when filename contains a literal unencoded `%`
-                    decodedName = imageUrl;
+                    decodedName = localPath;
                 }
                 this.processMatched(decodedName, match[0], images, sourceFilePath);
             }
@@ -380,11 +432,6 @@ export default class ImageTagProcessor {
         }
         return {resolvedPath: imageName, name: path.basename(imageName)};
 
-    }
-
-    private getValue(): string {
-        const editor = this.getEditor();
-        return editor ? editor.getValue() : "";
     }
 
     private getEditor(): Editor | null {

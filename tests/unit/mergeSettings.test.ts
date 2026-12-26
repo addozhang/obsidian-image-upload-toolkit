@@ -81,4 +81,33 @@ describe("mergeSettings", () => {
         expect(merged.imageQuality).toBe(82);
         expect(merged.imageMaxWidth).toBe(1600);
     });
+
+    it("ignores null and wrong-type values instead of overwriting defaults", () => {
+        const merged = mergeSettings(
+            {...defaults, imageQuality: 82, imageMaxWidth: 1600},
+            {
+                flag: null,
+                nested: "corrupt",
+                provider: null,
+                imageQuality: "80",
+                imageMaxWidth: Number.NaN,
+            } as any,
+        );
+        expect(merged.flag).toBe(true);
+        expect(merged.nested).toEqual(defaults.nested);
+        expect(merged.provider).toEqual(defaults.provider);
+        expect(merged.imageQuality).toBe(82);
+        expect(merged.imageMaxWidth).toBe(1600);
+
+        const nestedNull = mergeSettings(defaults, {provider: {token: null as any}});
+        expect(nestedNull.provider.token).toBe("");
+    });
+
+    it("backfills default zone z0 for legacy kodoSetting without zone", () => {
+        const merged = mergeSettings(
+            {kodoSetting: {accessKey: "", secretKey: "", bucket: "", customDomainName: "", path: "", zone: "z0"}},
+            {kodoSetting: {accessKey: "ak", secretKey: "sk", bucket: "b", customDomainName: "cdn.example.com", path: ""}} as any,
+        );
+        expect(merged.kodoSetting.zone).toBe("z0");
+    });
 });

@@ -283,7 +283,7 @@ export function sanitizeCompressionOptions(
 
     const rawMaxWidth = options?.maxWidth;
     let maxWidth: number;
-    if (rawMaxWidth === undefined) {
+    if (rawMaxWidth === undefined || rawMaxWidth === null) {
         maxWidth = DEFAULT_MAX_WIDTH;
     } else if (typeof rawMaxWidth === "number" && Number.isFinite(rawMaxWidth) && rawMaxWidth >= 0) {
         maxWidth = Math.floor(rawMaxWidth);

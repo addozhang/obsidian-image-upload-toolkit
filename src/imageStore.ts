@@ -87,6 +87,9 @@ export default class ImageStore {
             return id;
         }
 
-        return ImageStore.aliases[id.toLowerCase()] || id;
+        const key = id.toLowerCase();
+        return Object.prototype.hasOwnProperty.call(ImageStore.aliases, key)
+            ? ImageStore.aliases[key]
+            : id;
     }
 }

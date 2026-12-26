@@ -13,7 +13,7 @@ export default class PublishSettingTab extends PluginSettingTab {
         this.plugin = plugin;
     }
 
-    display(): unknown {
+    display(): void {
         const {containerEl} = this;
         containerEl.empty()
         this.plugin.settings.imageStore = ImageStore.normalizeId(this.plugin.settings.imageStore);

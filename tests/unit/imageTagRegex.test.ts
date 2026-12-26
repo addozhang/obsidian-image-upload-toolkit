@@ -51,6 +51,27 @@ describe("MD_REGEX", () => {
     expect(match?.[1]).toBe("image");
     expect(match?.[2]).toBe("https://mmbiz.qpic.cn/mmbiz_svg/Q3auHgzwzM4xmCJEFEWXFbXXHia3ibH7U4RLVfQzuRjs2icgedowztV9fIB3Vsrrzt53YVkIGn2Q5dehvaWrUib8GaeHWAqYdzOJvBrxraoKfAicZBVw2wK8Htg/640?wx_fmt=svg&from=appmsg&tp=webp&wxfrom=5&wx_lazy=1#imgIndex=1");
   });
+
+  it("handles balanced parentheses, spaces, apostrophes, and optional titles without merging adjacent tags", () => {
+    const singleCases: Array<[string, string]> = [
+      ["![alt](Example_(1).png)", "Example_(1).png"],
+      ["![alt](my folder/pic (1).png)", "my folder/pic (1).png"],
+      ["![alt](John's photo.png)", "John's photo.png"],
+      ['![alt](pic.png "my title")', "pic.png"],
+      ["![alt](pic.png 'my title')", "pic.png"],
+    ];
+
+    for (const [input, expectedPath] of singleCases) {
+      const regex = fresh(MD_REGEX);
+      const match = regex.exec(input);
+      expect(match?.[2]).toBe(expectedPath);
+    }
+
+    const combined = [..."![a](a.png) (note) ![b](b.png)".matchAll(fresh(MD_REGEX))];
+    expect(combined).toHaveLength(2);
+    expect(combined[0][2]).toBe("a.png");
+    expect(combined[1][2]).toBe("b.png");
+  });
 });
 
 describe("WIKI_REGEX", () => {

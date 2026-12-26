@@ -50,4 +50,9 @@ describe("ImageStore registry", () => {
 
     expect(uniquePairs.size).toBe(ImageStore.lists.length);
   });
+
+  it("ignores inherited Object.prototype keys in normalizeId", () => {
+    expect(ImageStore.normalizeId("constructor")).toBe("constructor");
+    expect(ImageStore.normalizeId("toString")).toBe("toString");
+  });
 });

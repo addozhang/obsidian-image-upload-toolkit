@@ -147,6 +147,37 @@ describe("applyReplacements", () => {
     );
     expect(result).toBe("![price $& $$ 100](https://cdn.example.com/a$$b$&c.png)");
   });
+
+  it("escapes brackets in filename-derived alt text", () => {
+    const result = applyReplacements(
+      "![orig](img[1].png)",
+      [image({ name: "img[1].png", source: "![orig](img[1].png)", url: "https://cdn.example.com/img%5B1%5D.png" })],
+      true,
+    );
+    expect(result).toBe("![img\\[1\\]](https://cdn.example.com/img%5B1%5D.png)");
+  });
+
+  it("does not replace image tags inside fenced code blocks or inline code spans", () => {
+    const text = [
+      "Real: ![](a.png)",
+      "Inline: `![](a.png)`",
+      "```markdown",
+      "![](a.png)",
+      "```",
+    ].join("\n");
+    const result = applyReplacements(
+      text,
+      [image({ name: "a.png", source: "![](a.png)", url: "https://cdn.example.com/a.png" })],
+      true,
+    );
+    expect(result).toBe([
+      "Real: ![a](https://cdn.example.com/a.png)",
+      "Inline: `![](a.png)`",
+      "```markdown",
+      "![](a.png)",
+      "```",
+    ].join("\n"));
+  });
 });
 
 describe("ImageTagProcessor edge cases", () => {
@@ -271,12 +302,15 @@ describe("ImageTagProcessor edge cases", () => {
     };
 
     const processor = new ImageTagProcessor(app, makeSettings(), uploader, true);
-    await processor.process(ACTION_PUBLISH);
-
-    const modalEl = document.body.querySelector(".upload-progress-modal");
-    expect(modalEl?.textContent).toContain("2/2 (100%)");
-    expect(modalEl?.textContent).toContain("Completed with errors");
-    modalEl?.remove();
+    let modalEl: Element | null = null;
+    try {
+      await processor.process(ACTION_PUBLISH);
+      modalEl = document.body.querySelector(".upload-progress-modal");
+      expect(modalEl?.textContent).toContain("2/2 (100%)");
+      expect(modalEl?.textContent).toContain("Completed with errors");
+    } finally {
+      modalEl?.remove();
+    }
   });
 
   afterEach(() => {
@@ -369,5 +403,45 @@ describe("ImageTagProcessor edge cases", () => {
   it("throws on invalid action", async () => {
     const { processor } = setup("no images", {});
     await expect(processor.process("UNKNOWN_ACTION")).rejects.toThrow(/invalid action/i);
+  });
+
+  it("does not wipe the clipboard when there is no active Markdown editor", async () => {
+    const app = new App() as any;
+    app.workspace.getActiveViewOfType = () => null;
+    app.workspace.getActiveFile = () => null;
+    const uploader: ImageUploader = { upload: vi.fn() };
+    const processor = new ImageTagProcessor(app, makeSettings(), uploader, false);
+
+    await processor.process(ACTION_PUBLISH);
+
+    expect(writeText).not.toHaveBeenCalled();
+    expect(uploader.upload).not.toHaveBeenCalled();
+  });
+
+  it("strips #fragment from local markdown image paths and skips code blocks, inline code, and frontmatter", async () => {
+    const markdown = [
+      "---",
+      "cover: ![](frontmatter.png)",
+      "---",
+      "Real: ![](pic.png#center)",
+      "Inline: `![](inline.png)`",
+      "```md",
+      "![](fenced.png)",
+      "```",
+    ].join("\n");
+    const { processor, uploadedNames } = setup(markdown, {
+      "pic.png": "attachments/pic.png",
+      "frontmatter.png": "frontmatter.png",
+      "inline.png": "inline.png",
+      "fenced.png": "fenced.png",
+    });
+
+    await processor.process(ACTION_PUBLISH);
+
+    expect(uploadedNames).toEqual(["pic.png"]);
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("![pic](https://cdn.example.com/pic.png)"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("`![](inline.png)`"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("![](fenced.png)"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("![](frontmatter.png)"));
   });
 });
