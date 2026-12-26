@@ -175,4 +175,31 @@ describe("isAlreadyHosted", () => {
     expect(isAlreadyHosted("https://cdn.qiniu.local/a.png", kodoCustom)).toBe(true);
     expect(isAlreadyHosted("https://evil-cdn.qiniu.local/a.png", kodoCustom)).toBe(false);
   });
+
+  it("falls back to default hosts when customDomainName is whitespace-only", () => {
+    expect(isAlreadyHosted("https://bucket.s3.us-east-1.amazonaws.com/a.png", makeSettings({
+      imageStore: "s3",
+      awsS3Setting: { customDomainName: "   " },
+    }))).toBe(true);
+    expect(isAlreadyHosted("https://bucket.r2.dev/a.png", makeSettings({
+      imageStore: "r2",
+      r2Setting: { customDomainName: "   " },
+    }))).toBe(true);
+    expect(isAlreadyHosted("https://f004.backblazeb2.com/file/b/a.png", makeSettings({
+      imageStore: "b2",
+      b2Setting: { accessKeyId: "", secretAccessKey: "", region: "", bucketName: "", path: "", customDomainName: "   " },
+    }))).toBe(true);
+    expect(isAlreadyHosted("https://bucket.oss-cn-hangzhou.aliyuncs.com/a.png", makeSettings({
+      imageStore: "oss",
+      ossSetting: { customDomainName: "   " },
+    }))).toBe(true);
+    expect(isAlreadyHosted("https://bucket-123.cos.ap-guangzhou.myqcloud.com/a.png", makeSettings({
+      imageStore: "cos",
+      cosSetting: { customDomainName: "   " },
+    }))).toBe(true);
+    expect(isAlreadyHosted("https://abc.qiniudn.com/a.png", makeSettings({
+      imageStore: "qiniu",
+      kodoSetting: { customDomainName: "   " },
+    }))).toBe(true);
+  });
 });

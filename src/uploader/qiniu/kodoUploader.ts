@@ -2,9 +2,10 @@ import {requestUrl} from "obsidian";
 import {createHmac, randomBytes} from "crypto";
 import ImageUploader from "../imageUploader";
 import {UploaderUtils} from "../uploaderUtils";
+import {resolveQiniuUploadHost} from "./common";
 
-const QINIU_UPLOAD_HOST = "https://upload.qiniup.com";
 const TOKEN_LIFETIME_SECONDS = 3600;
+const TOKEN_REFRESH_BUFFER_MS = 60_000;
 
 export default class KodoUploader implements ImageUploader {
 
@@ -19,6 +20,7 @@ export default class KodoUploader implements ImageUploader {
             secretKey: UploaderUtils.trimCredential(setting.secretKey),
             bucket: UploaderUtils.trimCredential(setting.bucket),
             customDomainName: UploaderUtils.trimCredential(setting.customDomainName),
+            zone: UploaderUtils.trimCredential(setting.zone),
         };
     }
 
@@ -32,10 +34,10 @@ export default class KodoUploader implements ImageUploader {
         const buffer = Buffer.from(await image.arrayBuffer());
 
         const boundary = `----ObsidianFormBoundary${randomBytes(12).toString("hex")}`;
-        const body = this.buildMultipartBody(boundary, this.uploadToken, key, image.name, buffer);
+        const body = this.buildMultipartBody(boundary, this.uploadToken, key, image, buffer);
 
         const response = await requestUrl({
-            url: QINIU_UPLOAD_HOST,
+            url: resolveQiniuUploadHost(this.setting.zone),
             method: "POST",
             headers: {
                 "Content-Type": `multipart/form-data; boundary=${boundary}`,
@@ -45,10 +47,10 @@ export default class KodoUploader implements ImageUploader {
         });
 
         if (response.status !== 200) {
-            throw new Error(`Qiniu Kodo upload failed (${response.status}): ${response.text || "no response body"}`);
+            throw new Error(`Qiniu Kodo upload failed (${response.status}): ${UploaderUtils.truncateText(response.text) || "no response body"}`);
         }
 
-        const data = response.json as {key?: string};
+        const data = UploaderUtils.parseJsonResponse<{key?: string}>(response);
         const returnedKey = (data?.key ?? key).replace(/^\/+/, "");
         // users often enter the domain without a scheme or with a trailing slash;
         // normalize the domain and percent-encode each key segment.
@@ -57,7 +59,7 @@ export default class KodoUploader implements ImageUploader {
     }
 
     updateToken(): void {
-        if (this.tokenExpireTime && this.tokenExpireTime > Date.now()) {
+        if (this.tokenExpireTime && this.tokenExpireTime - TOKEN_REFRESH_BUFFER_MS > Date.now()) {
             return;
         }
         const deadline = Math.floor(Date.now() / 1000) + TOKEN_LIFETIME_SECONDS;
@@ -65,8 +67,7 @@ export default class KodoUploader implements ImageUploader {
         const policy = {
             scope: this.setting.bucket,
             deadline,
-            returnBody:
-                '{"key":"$(key)","hash":"$(etag)","bucket":"$(bucket)","name":"$(x:name)","age":$(x:age)}',
+            returnBody: '{"key":"$(key)"}',
         };
         const encodedPolicy = urlSafeBase64(Buffer.from(JSON.stringify(policy), "utf8"));
         const signature = urlSafeBase64(createHmac("sha1", this.setting.secretKey).update(encodedPolicy).digest());
@@ -77,7 +78,7 @@ export default class KodoUploader implements ImageUploader {
         boundary: string,
         token: string,
         key: string,
-        filename: string,
+        image: File,
         file: Buffer,
     ): Buffer {
         const CRLF = "\r\n";
@@ -88,10 +89,12 @@ export default class KodoUploader implements ImageUploader {
         parts.push(Buffer.from(fieldHeader("token") + token + CRLF, "utf8"));
         parts.push(Buffer.from(fieldHeader("key") + key + CRLF, "utf8"));
 
+        const sanitizedName = UploaderUtils.sanitizeHeaderFilename(image.name);
+        const contentType = UploaderUtils.resolveContentType(image);
         const fileHeader =
             `--${boundary}${CRLF}` +
-            `Content-Disposition: form-data; name="file"; filename="${encodeURIComponent(filename)}"${CRLF}` +
-            `Content-Type: application/octet-stream${CRLF}${CRLF}`;
+            `Content-Disposition: form-data; name="file"; filename="${sanitizedName}"${CRLF}` +
+            `Content-Type: ${contentType}${CRLF}${CRLF}`;
         parts.push(Buffer.from(fileHeader, "utf8"));
         parts.push(file);
         parts.push(Buffer.from(`${CRLF}--${boundary}--${CRLF}`, "utf8"));
@@ -110,4 +113,5 @@ export interface KodoSetting {
     bucket: string;
     customDomainName: string;
     path: string;
+    zone?: string;
 }

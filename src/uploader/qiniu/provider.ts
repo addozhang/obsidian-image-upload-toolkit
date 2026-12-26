@@ -3,9 +3,21 @@ import type ObsidianPublish from "../../publish";
 import ImageStore from "../../imageStore";
 import type {ProviderDescriptor} from "../../providers/types";
 import {UploaderUtils} from "../uploaderUtils";
+import {DEFAULT_QINIU_ZONE, QiniuZoneList} from "./common";
 import KodoUploader from "./kodoUploader";
 
 function drawSettings(parentEl: HTMLElement, plugin: ObsidianPublish): void {
+    new Setting(parentEl)
+        .setName("Zone")
+        .setDesc("Kodo storage region.")
+        .addDropdown(dropdown =>
+            dropdown
+                .addOptions(QiniuZoneList)
+                .setValue(plugin.settings.kodoSetting.zone || DEFAULT_QINIU_ZONE)
+                .onChange(value => {
+                    plugin.settings.kodoSetting.zone = value;
+                })
+        );
     new Setting(parentEl)
         .setName("Access key")
         .setDesc("The access key of Qiniu.")
@@ -57,8 +69,9 @@ export const KODO_PROVIDER: ProviderDescriptor = {
     store: ImageStore.QINIU_KUDO,
     build: settings => new KodoUploader(settings.kodoSetting),
     isHosted: (url, settings) => {
-        if (settings.kodoSetting?.customDomainName) {
-            return UploaderUtils.matchesHost(url, settings.kodoSetting.customDomainName);
+        const customDomain = settings.kodoSetting?.customDomainName?.trim();
+        if (customDomain) {
+            return UploaderUtils.matchesHost(url, customDomain);
         }
         return (
             UploaderUtils.matchesHost(url, "qiniudn.com", true) ||
