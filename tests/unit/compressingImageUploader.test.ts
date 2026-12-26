@@ -48,4 +48,30 @@ describe("CompressingImageUploader", () => {
 
         expect(inner.upload).toHaveBeenCalledWith(compressed, "pic.webp");
     });
+
+    it("does not duplicate directory prefix when original filename contains a slash", async () => {
+        const inner: ImageUploader = {
+            upload: vi.fn(async () => "https://cdn.example/pic.webp"),
+        };
+        const compressed = new File([new Uint8Array(10)], "dir/pic.webp", {type: "image/webp"});
+        const uploader = new CompressingImageUploader(inner, {
+            compress: vi.fn(async () => compressed),
+        });
+        await uploader.upload(new File([new Uint8Array(100)], "dir/pic.png"), "dir/pic.png");
+
+        expect(inner.upload).toHaveBeenCalledWith(compressed, "dir/pic.webp");
+    });
+
+    it("preserves backslash separators when updating trailing filename", async () => {
+        const inner: ImageUploader = {
+            upload: vi.fn(async () => "https://cdn.example/pic.webp"),
+        };
+        const compressed = new File([new Uint8Array(10)], "pic.webp", {type: "image/webp"});
+        const uploader = new CompressingImageUploader(inner, {
+            compress: vi.fn(async () => compressed),
+        });
+        await uploader.upload(new File([new Uint8Array(100)], "pic.png"), "C:\\vault\\pic.png");
+
+        expect(inner.upload).toHaveBeenCalledWith(compressed, "C:\\vault\\pic.webp");
+    });
 });

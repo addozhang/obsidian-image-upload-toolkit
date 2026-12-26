@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import ApiError from "../../src/uploader/apiError";
 import {
@@ -86,7 +86,14 @@ describe("getExtensionFromContentType", () => {
 });
 
 describe("WebImageDownloader.download", () => {
+  const originalDnsLookup = WebImageDownloader.dnsLookup;
+
+  beforeEach(() => {
+    WebImageDownloader.dnsLookup = vi.fn().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+  });
+
   afterEach(() => {
+    WebImageDownloader.dnsLookup = originalDnsLookup;
     vi.restoreAllMocks();
   });
 
@@ -113,6 +120,102 @@ describe("WebImageDownloader.download", () => {
     expect(isPrivateOrLocalHostname("printer.local")).toBe(true);
     expect(isPrivateOrLocalHostname("100.64.0.1")).toBe(true);
     expect(isPrivateOrLocalHostname("")).toBe(true);
+    expect(isPrivateOrLocalHostname("localhost.")).toBe(true);
+    expect(isPrivateOrLocalHostname("sub.localhost.")).toBe(true);
+    expect(isPrivateOrLocalHostname("printer.local.")).toBe(true);
+    expect(isPrivateOrLocalHostname("198.18.0.1")).toBe(true);
+    expect(isPrivateOrLocalHostname("198.19.255.254")).toBe(true);
+    expect(isPrivateOrLocalHostname("224.0.0.1")).toBe(true);
+    expect(isPrivateOrLocalHostname("240.0.0.1")).toBe(true);
+    expect(isPrivateOrLocalHostname("255.255.255.255")).toBe(true);
+    expect(isPrivateOrLocalHostname("[::7f00:1]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[::ffff:0:7f00:1]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[64:ff9b::7f00:1]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[64:ff9b:1::1]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[2002:7f00:1::]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[ff02::1]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[2001:db8::1]")).toBe(true);
+    expect(isPrivateOrLocalHostname("[2606:4700:4700::1111]")).toBe(false);
+  });
+
+  it("blocks hostnames whose DNS resolves to a private or loopback IP before calling requestUrl", async () => {
+    const requestSpy = vi.spyOn(obsidian, "requestUrl");
+    const origLookup = WebImageDownloader.dnsLookup;
+    WebImageDownloader.dnsLookup = vi.fn().mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    try {
+      await expect(WebImageDownloader.download("https://rebind.example.com/a.png"))
+        .rejects.toThrow(/private|local|blocked/i);
+      expect(requestSpy).not.toHaveBeenCalled();
+
+      WebImageDownloader.dnsLookup = vi.fn().mockResolvedValue([{ address: "169.254.169.254", family: 4 }]);
+      await expect(WebImageDownloader.download("https://meta.example.com/a.png"))
+        .rejects.toThrow(/private|local|blocked/i);
+      expect(requestSpy).not.toHaveBeenCalled();
+    } finally {
+      WebImageDownloader.dnsLookup = origLookup;
+    }
+  });
+
+  it("allows DNS-resolved 198.18.0.0/15 Fake-IP TUN addresses while still blocking literal 198.18 URLs", async () => {
+    const buf = new Uint8Array([1, 2, 3]).buffer;
+    const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "image/png" },
+      arrayBuffer: buf,
+    } as any);
+    WebImageDownloader.dnsLookup = vi.fn().mockResolvedValue([{ address: "198.18.1.210", family: 4 }]);
+
+    const result = await WebImageDownloader.download("https://cdn.example.com/pic.png");
+    expect(result.buffer).toBe(buf);
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+
+    await expect(WebImageDownloader.download("http://198.18.0.1/pic.png"))
+      .rejects.toThrow(/private|local|blocked/i);
+  });
+
+  it("falls through to requestUrl when DNS lookup fails (e.g. proxy or offline)", async () => {
+    const buf = new Uint8Array([1, 2, 3]).buffer;
+    const requestSpy = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "image/png" },
+      arrayBuffer: buf,
+    } as any);
+    const origLookup = WebImageDownloader.dnsLookup;
+    WebImageDownloader.dnsLookup = vi.fn().mockRejectedValue(new Error("ENOTFOUND"));
+    try {
+      const result = await WebImageDownloader.download("https://proxy-only.example.com/a.png");
+      expect(result.buffer).toBe(buf);
+      expect(requestSpy).toHaveBeenCalledWith(expect.objectContaining({ throw: false }));
+    } finally {
+      WebImageDownloader.dnsLookup = origLookup;
+    }
+  });
+
+  it("rejects responses whose Content-Length header exceeds the 50 MB cap", async () => {
+    const origLookup = WebImageDownloader.dnsLookup;
+    WebImageDownloader.dnsLookup = vi.fn().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "image/png", "Content-Length": String(51 * 1024 * 1024) },
+      arrayBuffer: new ArrayBuffer(10),
+    } as any);
+    try {
+      await expect(WebImageDownloader.download("https://cdn.example.com/big.png"))
+        .rejects.toThrow(/exceeds maximum allowed size/);
+    } finally {
+      WebImageDownloader.dnsLookup = origLookup;
+    }
+  });
+
+  it("sanitizes decoded path separators and traversal segments in extractFilename", () => {
+    const traversal = extractFilename("https://example.com/images/a%2F..%2Fevil.png");
+    expect(traversal).not.toContain("/");
+    expect(traversal).not.toContain("\\");
+    expect(traversal).not.toContain("..");
+
+    const nested = extractFilename("https://example.com/images/dir%2Fpic.png");
+    expect(nested).not.toContain("/");
+    expect(nested).not.toContain("\\");
   });
 
   it("downloads a valid remote image and normalizes content type", async () => {
