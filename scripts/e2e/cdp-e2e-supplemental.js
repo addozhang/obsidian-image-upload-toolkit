@@ -48,6 +48,7 @@
       convertMermaid: false,
       showProgressModal: false,
       uploadWebImages: false,
+      compressImages: false,
       replaceOriginalDoc: false,
       ignoreProperties: true,
       imageAltText: true,

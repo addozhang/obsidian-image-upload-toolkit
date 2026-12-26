@@ -210,19 +210,32 @@ npm run test:coverage   # Coverage report
 ```
 
 Current test files:
-- `gyazoUploader.test.ts` — Gyazo uploader (upload success, error handling, field omission)
-- `gitHubUploader.test.ts` — GitHub uploader (upload queue serialization, path template, URL encoding)
-- `imageCompressor.test.ts` — Magic-byte/animation sniffing, Excalidraw check, filename rewrite, option sanitization, resize math, codec adapter, mutex, fallbacks, and Mermaid quality floor
 - `compressingImageUploader.test.ts` — Decorator delegation and trailing `fullPath` filename rewriting
+- `cosUploader.test.ts` — TencentCloud COS uploader
+- `errorUtils.test.ts` — Error formatting helper
+- `gitHubUploader.test.ts` — GitHub uploader (upload queue serialization, path template, URL encoding, error handling)
+- `gyazoUploader.test.ts` — Gyazo uploader (upload success, error handling, field omission)
+- `imageCompressor.test.ts` — Magic-byte/animation sniffing, Excalidraw check, filename rewrite, option sanitization, resize math, codec adapter, mutex, fallbacks, and Mermaid quality floor
+- `imagekitUploader.test.ts` — ImageKit uploader
 - `imageStore.test.ts` — Provider registry and `normalizeId()` alias resolution
+- `imageTagProcessor.test.ts` — Image processing pipeline, dedupe, concurrency, editor locking, protected regions
+- `imageTagRegex.test.ts` — Markdown/Wiki image tag and frontmatter regex matching
+- `imageUploaderBuilder.test.ts` — Builder wrapping with `CompressingImageUploader`
+- `imgurUploader.test.ts` — Imgur anonymous uploader and error parsing
 - `isAlreadyHosted.test.ts` — Hosted-URL detection for all providers
-- `imageTagRegex.test.ts` — Markdown/Wiki image tag regex matching
-- `r2Uploader.test.ts` — R2 uploader
-- `uploadProgressModal.test.ts` — Progress modal
-- `uploaderUtils.test.ts` — Path template generation and domain customization
-- `webImageDownloader.test.ts` — Web image download logic
-- `mermaidProcessor.test.ts` — Mermaid-to-PNG conversion
+- `kodoUploader.test.ts` — Qiniu Kodo uploader, token policy, and response parsing
+- `mergeSettings.test.ts` — Settings deep-merge, prototype-pollution and wrong-type guards
+- `mermaidProcessor.test.ts` — Mermaid-to-PNG conversion, sanitization, dark theme, and scaling
 - `mermaidRegex.test.ts` — Mermaid code block regex matching
+- `ossUploader.test.ts` — Aliyun OSS uploader
+- `providerRegistry.test.ts` — Provider descriptor registry completeness checks
+- `r2Uploader.test.ts` — Cloudflare R2 uploader
+- `s3FamilyUploaders.test.ts` — AWS S3 / R2 / B2 shared SigV4 uploader behavior
+- `sigv4.test.ts` — AWS SigV4 signing vector verification
+- `uploadProgressModal.test.ts` — Progress modal
+- `uploaderUtils.test.ts` — Path templates, domain customization, safe JSON/header helpers, RFC 3986 encoding
+- `versions.test.ts` — `package.json`, `manifest.json`, and `versions.json` version sync
+- `webImageDownloader.test.ts` — Web image download, SSRF/DNS/IPv6 protection, size cap, filename sanitization
 
 ### Integration Tests (real Obsidian, automated)
 
@@ -407,11 +420,12 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
     "desc": ""
   },
   "b2Setting": {
-    "keyId": "...",
-    "applicationKey": "...",
-    "bucketId": "...",
+    "accessKeyId": "...",
+    "secretAccessKey": "...",
+    "region": "...",
     "bucketName": "...",
-    "customDomain": ""
+    "path": "",
+    "customDomainName": ""
   },
   // ... other provider-specific settings
 }
@@ -449,4 +463,4 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
 
 ## Current Version
 
-1.9.0 — Zero-dependency runtime (~56 KB bundle): AWS S3, Cloudflare R2, and Backblaze B2 migrated from `@aws-sdk/client-s3` to shared inline AWS SigV4 + `requestUrl`; GitHub migrated from `@octokit/rest` to `requestUrl` REST API. Security and reliability hardening: strict `isHosted` hostname matching across all providers, SSRF & 50 MB size protection in `WebImageDownloader`, password-masked credential inputs, multi-syntax image dedupe/replacement, `$`-pattern-safe replacements, bounded upload concurrency (5), target editor locking, wired status bar progress, Mermaid downscale/dark-theme fixes, CRLF frontmatter support, Qiniu Kodo Target path setting, and expanded unit + real-Obsidian integration coverage.
+1.10.0 — Optional client-side image compression before upload (`ImageCompressor` + `CompressingImageUploader`): WebP/JPEG/original output, alpha preservation/flattening, resize capping, GIF/SVG/Excalidraw/APNG/animated-WebP skipping, Mermaid quality floor, no-bloat fallback, and concurrency-1 decode/encode mutex. Builds on 1.9.0's zero-dependency runtime (~65 KB bundle) with shared inline AWS SigV4 + `requestUrl` across all 10 providers.

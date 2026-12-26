@@ -24,7 +24,7 @@
 4. **View Results** - Images are automatically uploaded and URLs are copied to clipboard
 
 ### System Requirements
-- Obsidian version ≥ 0.11.0
+- Obsidian version ≥ 0.12.16
 - Desktop platforms only (Windows/macOS/Linux)
 - ⚠️ Mobile not supported
 
@@ -207,8 +207,10 @@ Note: only_me uploads may not be usable for public publishing workflows
 2. Create Kodo bucket
 3. Generate Access Key and Secret Key
 4. Configure in plugin:
+   - Zone: Your Kodo bucket storage region (e.g., `z0`, `cn-east-2`, `z1`, `z2`, `na0`, `as0`, `ap-southeast-2`, `ap-southeast-3`)
    - Access Key and Secret Key
    - Bucket Name: Your Kodo bucket
+   - Target Path: Optional path template (e.g., `/{year}/{mon}/{day}/{filename}`)
    - Custom Domain: Domain bound to your bucket
 ```
 
@@ -218,16 +220,17 @@ Note: only_me uploads may not be usable for public publishing workflows
 2. Create a B2 bucket for images
 3. Generate Application Key from App Keys page
 4. Configure in plugin:
-   - Key ID: Your application key ID
-   - Application Key: Your application key
-   - Bucket ID: Your B2 bucket ID
+   - Access Key ID: Your application key ID
+   - Secret Access Key: Your application key
+   - Region: Your B2 region (e.g., `us-west-004`)
    - Bucket Name: Your B2 bucket name
+   - Target Path: Optional path template (e.g., `/{year}/{mon}/{day}/{filename}`)
    - Custom Domain: Optional (Cloudflare CDN or custom domain)
 ```
 
 ## 🔒 Privacy & Network Use
 
-This plugin makes outbound network requests **only** to the storage service you explicitly select and configure in the settings tab. No telemetry, analytics, or tracking requests are sent anywhere. All requests are made through Obsidian's built-in `requestUrl` API or the official AWS SDK (used for S3-compatible services).
+This plugin makes outbound network requests **only** to the storage service you explicitly select and configure in the settings tab. No telemetry, analytics, or tracking requests are sent anywhere. All requests are made through Obsidian's built-in `requestUrl` API (zero runtime SDK dependencies).
 
 ### Endpoints contacted
 
@@ -241,7 +244,7 @@ The plugin will contact one of the following hostnames depending on which storag
 | ImageKit | `upload.imagekit.io` |
 | AWS S3 | `s3.<region>.amazonaws.com` (region you configure) |
 | Tencent COS | `<bucket>.cos.<region>.myqcloud.com` (region you configure) |
-| Qiniu Kodo | `upload.qiniup.com` |
+| Qiniu Kodo | `upload.qiniup.com` / `upload-<zone>.qiniup.com` (zone you configure) |
 | GitHub | `api.github.com` |
 | Cloudflare R2 | `<account-id>.r2.cloudflarestorage.com` (account you configure) |
 | Backblaze B2 | `s3.<region>.backblazeb2.com` (region you configure) |
@@ -355,7 +358,7 @@ npm run dev
 ```
 
 ### Code Standards
-- Use TypeScript strict mode
+- Write TypeScript as if strict mode were enabled (note: `tsconfig.json` currently keeps strict mode off; ESLint rules cover type-safety checks)
 - Follow existing code style
 - Include proper error handling
 - Add meaningful commit messages
@@ -367,7 +370,28 @@ npm run dev
 
 ## 📝 Changelog
 
-### v1.4.0 (Latest)
+### v1.10.0 (Latest)
+- ✨ Added optional client-side image compression before upload (WebP / JPEG / original format, configurable quality and max width)
+- 🛡️ Skips GIF, SVG, Excalidraw, APNG, and animated WebP files; falls back to original file when output is not smaller
+- 🎨 Preserves high quality for Mermaid exports (quality floor ≥ 90 WebP / ≥ 92 JPEG)
+
+### v1.9.0
+- 🔧 Zero runtime dependencies: migrated AWS S3, Cloudflare R2, Backblaze B2 to inline AWS SigV4 + `requestUrl` and GitHub to REST API + `requestUrl`
+- 🛡️ Hardened `isHosted` hostname matching, SSRF & size checks in `WebImageDownloader`, password-masked secret inputs, bounded upload concurrency, and Mermaid dark-theme/scaling fixes
+- 🔧 Added Qiniu Kodo Target path setting and removed bundled shared Imgur anonymous `client_id` (#75)
+
+### v1.8.x
+- ♻️ Consolidated provider registration into a single descriptor registry (v1.8.0)
+- 🐛 Fixed wiki embeds with escaped pipe size suffix in tables (#92, v1.8.1)
+
+### v1.7.0
+- 🛡️ Path template hardening, generic settings deep-merge with prototype-pollution protection, and core refactoring
+
+### v1.6.x
+- ✨ Added Gyazo support (v1.6.0)
+- 🐛 Fixed concurrent GitHub uploads, path encoding, and same-line wiki embeds (#87)
+
+### v1.4.0
 - 🔖 Version bump release — same features as v1.3.0 with corrected release tagging
 
 ### v1.3.0

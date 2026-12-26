@@ -24,6 +24,7 @@
   const origSettings = JSON.parse(JSON.stringify(plugin.settings));
   plugin.settings.imageStore = STORE_ID;
   plugin.settings.convertMermaid = true;
+  plugin.settings.compressImages = false;
   plugin.settings.showProgressModal = false;
   plugin.setupImageUploader();
 

@@ -3,7 +3,7 @@ name: Release Obsidian plugin
 on:
   push:
     tags:
-      - "*"
+      - "[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
   build:
@@ -19,10 +19,28 @@ jobs:
       - name: Use Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20.x"
+          node-version: "22.x"
+
+      - name: Verify version metadata
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.TAG;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const versions = JSON.parse(fs.readFileSync("versions.json", "utf8"));
+            if (pkg.version !== tag) throw new Error(`package.json version ${pkg.version} !== tag ${tag}`);
+            if (manifest.version !== tag) throw new Error(`manifest.json version ${manifest.version} !== tag ${tag}`);
+            if (versions[tag] !== manifest.minAppVersion) throw new Error(`versions.json[${tag}] (${versions[tag]}) !== minAppVersion (${manifest.minAppVersion})`);
+          '
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --emitDeclarationOnly false --noEmit
 
       - name: Lint
         run: npm run lint
