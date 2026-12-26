@@ -370,7 +370,14 @@ npm run dev
 
 ## 📝 Changelog
 
-### v1.10.0 (Latest)
+### v1.11.0 (Latest)
+- ✨ Added Qiniu Kodo Zone selector supporting 8 official regions (`z0`, `cn-east-2`, `z1`, `z2`, `na0`, `as0`, `ap-southeast-2`, `ap-southeast-3`)
+- 🛡️ Hardened uploader response parsing, R2/GitHub URL encoding, GitHub rate-limit handling, and `isHosted` domain trimming
+- 🛡️ Hardened `WebImageDownloader` SSRF checks (DNS pre-resolution, IPv6/IPv4 special ranges, Fake-IP TUN compatibility, `Content-Length` check, filename sanitization)
+- 🐛 Fixed `mergeSettings` null/wrong-type overwrites, Markdown balanced-paren/code-block/frontmatter parsing, Mermaid dark-theme/inline spacing, and empty-editor clipboard wiping
+- 🔧 Restored clean TypeScript typechecking, backfilled `versions.json`, and hardened CI/release workflows
+
+### v1.10.0
 - ✨ Added optional client-side image compression before upload (WebP / JPEG / original format, configurable quality and max width)
 - 🛡️ Skips GIF, SVG, Excalidraw, APNG, and animated WebP files; falls back to original file when output is not smaller
 - 🎨 Preserves high quality for Mermaid exports (quality floor ≥ 90 WebP / ≥ 92 JPEG)

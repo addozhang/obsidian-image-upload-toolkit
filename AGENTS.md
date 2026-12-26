@@ -463,4 +463,4 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
 
 ## Current Version
 
-1.10.0 — Optional client-side image compression before upload (`ImageCompressor` + `CompressingImageUploader`): WebP/JPEG/original output, alpha preservation/flattening, resize capping, GIF/SVG/Excalidraw/APNG/animated-WebP skipping, Mermaid quality floor, no-bloat fallback, and concurrency-1 decode/encode mutex. Builds on 1.9.0's zero-dependency runtime (~65 KB bundle) with shared inline AWS SigV4 + `requestUrl` across all 10 providers.
+1.11.0 — Qiniu Kodo Zone selector (8 official regions), safe JSON response parsing across uploaders, R2/GitHub RFC 3986 encoding and rate-limit hardening, `WebImageDownloader` SSRF/DNS/IPv6/Fake-IP-TUN hardening, hardened `mergeSettings` and Markdown/Mermaid parsing, clean `tsc` typecheck, backfilled `versions.json`, and hardened CI/release workflows.
