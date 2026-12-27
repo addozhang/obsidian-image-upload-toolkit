@@ -370,7 +370,10 @@ npm run dev
 
 ## 📝 Changelog
 
-### v1.11.0 (Latest)
+### v1.11.1 (Latest)
+- 🔧 Resolved Obsidian plugin review scanner findings: removed undescribed ESLint directive in `WebImageDownloader` filename sanitization, switched timer calls from `activeWindow` to `window`, replaced `activeDocument.createElement("canvas")` with Obsidian's `createEl("canvas")`, and replaced `Buffer` with `Uint8Array` in SigV4 HMAC helpers
+
+### v1.11.0
 - ✨ Added Qiniu Kodo Zone selector supporting 8 official regions (`z0`, `cn-east-2`, `z1`, `z2`, `na0`, `as0`, `ap-southeast-2`, `ap-southeast-3`)
 - 🛡️ Hardened uploader response parsing, R2/GitHub URL encoding, GitHub rate-limit handling, and `isHosted` domain trimming
 - 🛡️ Hardened `WebImageDownloader` SSRF checks (DNS pre-resolution, IPv6/IPv4 special ranges, Fake-IP TUN compatibility, `Content-Length` check, filename sanitization)

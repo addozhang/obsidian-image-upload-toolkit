@@ -463,4 +463,4 @@ Settings are stored in `.obsidian/plugins/image-upload-toolkit/data.json`:
 
 ## Current Version
 
-1.11.0 — Qiniu Kodo Zone selector (8 official regions), safe JSON response parsing across uploaders, R2/GitHub RFC 3986 encoding and rate-limit hardening, `WebImageDownloader` SSRF/DNS/IPv6/Fake-IP-TUN hardening, hardened `mergeSettings` and Markdown/Mermaid parsing, clean `tsc` typecheck, backfilled `versions.json`, and hardened CI/release workflows.
+1.11.1 — Hotfix resolving Obsidian plugin review scanner findings (removed undescribed ESLint directive, window timers, createEl canvas helper, Uint8Array SigV4 HMAC types), building on 1.11.0's Qiniu Kodo Zone selector, SSRF/uploader hardening, and CI/release checks.
