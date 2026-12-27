@@ -51,6 +51,10 @@ installDomExtensions();
 // activeWindow / activeDocument shims used by the modal
 (globalThis as any).activeWindow = globalThis;
 (globalThis as any).activeDocument = (globalThis as any).document;
+(globalThis as any).createEl = function (tag: string, opts?: ElOpts) {
+  const el = document.createElement(tag);
+  return applyOpts(el, opts);
+};
 
 // --- Utility functions ---
 export function normalizePath(p: string): string {

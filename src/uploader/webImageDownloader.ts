@@ -184,6 +184,17 @@ export function getExtensionFromContentType(contentType?: string): string {
     return CONTENT_TYPE_EXTENSION_MAP[base] || '.jpg';
 }
 
+function stripControlChars(value: string): string {
+    let out = "";
+    for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code > 0x1f && code !== 0x7f) {
+            out += value[i];
+        }
+    }
+    return out;
+}
+
 function sanitizeExtractedFilename(raw: string): string {
     // Decode percent encoding safely, then strip separators, control chars, and
     // traversal segments so callers always receive a bare filename.
@@ -193,9 +204,7 @@ function sanitizeExtractedFilename(raw: string): string {
     } catch {
         decoded = raw;
     }
-    const stripped = decoded
-        // eslint-disable-next-line no-control-regex
-        .replace(/[\x00-\x1f\x7f]/g, "")
+    const stripped = stripControlChars(decoded)
         .replace(/[\\/]/g, "_")
         .replace(/\.\.+/g, "_")
         .replace(/^_+|_+$/g, "");

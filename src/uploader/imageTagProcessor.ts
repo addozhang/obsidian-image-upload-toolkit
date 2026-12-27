@@ -176,10 +176,10 @@ export default class ImageTagProcessor {
                 this.statusBarItem.setText(`Uploading images (${completedCount}/${images.length})...`);
             } else if (failedCount > 0) {
                 this.statusBarItem.setText(`Uploaded ${completedCount - failedCount}/${images.length} images (${failedCount} failed)`);
-                activeWindow.setTimeout(() => this.statusBarItem?.setText(""), 5000);
+                window.setTimeout(() => this.statusBarItem?.setText(""), 5000);
             } else {
                 this.statusBarItem.setText(`Uploaded ${images.length} image(s)`);
-                activeWindow.setTimeout(() => this.statusBarItem?.setText(""), 5000);
+                window.setTimeout(() => this.statusBarItem?.setText(""), 5000);
             }
         };
 

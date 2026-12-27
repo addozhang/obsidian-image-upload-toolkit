@@ -32,7 +32,7 @@ export default class UploadProgressModal extends Modal {
 
     onClose(): void {
         if (this.autoCloseTimer !== null) {
-            activeWindow.clearTimeout(this.autoCloseTimer);
+            window.clearTimeout(this.autoCloseTimer);
             this.autoCloseTimer = null;
         }
         super.onClose?.();
@@ -138,7 +138,7 @@ export default class UploadProgressModal extends Modal {
                 this.statusEl.createSpan({text: "Complete", cls: "status-text"});
                 this.statusEl.classList.remove("has-failures");
                 // Auto-close after 3 seconds only on full success
-                this.autoCloseTimer = activeWindow.setTimeout(() => {
+                this.autoCloseTimer = window.setTimeout(() => {
                     this.autoCloseTimer = null;
                     this.close();
                 }, 3000);

@@ -35,6 +35,10 @@ describe("extractFilename", () => {
     expect(extractFilename("https://example.com/path/%E5%9B%BE%E7%89%87.png")).toBe("图片.png");
   });
 
+  it("strips control characters while keeping normal and UTF-8 characters", () => {
+    expect(extractFilename("https://example.com/a%00b%1Fc%7F-%E5%9B%BE.png")).toBe("abc-图.png");
+  });
+
   it("generates png filename from content type when extension missing", () => {
     vi.spyOn(Date, "now").mockReturnValue(1710000000000);
 

@@ -377,7 +377,7 @@ export function createDefaultCodecAdapter(): ImageCodecAdapter {
             targetMime: string,
             quality: number,
         ): Promise<Blob | null> {
-            const canvas = activeDocument.createElement("canvas");
+            const canvas = createEl("canvas");
             canvas.width = targetWidth;
             canvas.height = targetHeight;
             try {

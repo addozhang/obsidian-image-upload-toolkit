@@ -104,7 +104,7 @@ export default class MermaidProcessor {
                     canvasHeight = Math.max(1, Math.floor(canvasHeight * downscale));
                 }
 
-                const canvas = activeDocument.createElement("canvas");
+                const canvas = createEl("canvas");
                 canvas.width = canvasWidth;
                 canvas.height = canvasHeight;
                 const ctx = canvas.getContext("2d");

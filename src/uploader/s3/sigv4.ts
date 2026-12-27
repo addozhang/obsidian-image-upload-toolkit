@@ -24,8 +24,12 @@ function sha256Hex(data: string | Uint8Array): string {
     return createHash("sha256").update(data).digest("hex");
 }
 
-function hmacSha256(key: string | Buffer, data: string): Buffer {
+function hmacSha256(key: string | Uint8Array, data: string): Uint8Array {
     return createHmac("sha256", key).update(data).digest();
+}
+
+function hmacSha256Hex(key: string | Uint8Array, data: string): string {
+    return createHmac("sha256", key).update(data).digest("hex");
 }
 
 export function formatAmzDate(date: Date): {amzDate: string; dateStamp: string} {
@@ -99,7 +103,7 @@ export function signS3PutRequest(params: SigV4PutParams): SigV4SignedHeaders {
     const kRegion = hmacSha256(kDate, params.region);
     const kService = hmacSha256(kRegion, service);
     const kSigning = hmacSha256(kService, "aws4_request");
-    const signature = hmacSha256(kSigning, stringToSign).toString("hex");
+    const signature = hmacSha256Hex(kSigning, stringToSign);
 
     return {
         Authorization: `AWS4-HMAC-SHA256 Credential=${params.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
